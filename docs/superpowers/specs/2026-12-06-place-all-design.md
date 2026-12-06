@@ -1,7 +1,7 @@
 # Place all — design
 
 Date: 2026-12-06
-Status: design agreed, not built
+Status: implemented
 After the standardisation programme. Depends on step 6 (menus) and step 3 (placement).
 
 ## Goal
@@ -142,3 +142,14 @@ No config key, permission node, command or table is added.
   other case; following a vault id instead would need a new query.
 - **Start Placement keeps its loading dialog**, because the list is loaded again after it.
 - **The Bedrock form is untested live**, like every other form.
+
+## As built
+
+- **`PlacementQueue.Source` is filled where the mode starts**, with `plugin.repository()::page`,
+  not by a field on the plugin: nothing else needs it.
+- **The action bar says "Stored: n"**, the number of vaults the owner still has stored, earlier
+  pages included. "n left" would have been wrong for a queue started on a later page.
+- **`DynamicListener.runs(listener)` is new.** The session asks it before acting on an answer
+  from the database, so a mode the player stopped or replaced meanwhile does nothing more.
+- **A left-click counts the stored vaults again** before it answers, because a placement may
+  have ended a moment earlier.

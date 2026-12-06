@@ -1,9 +1,12 @@
 import { expect, sleep, test } from '@plugwright/runner';
+import { seedVaults, sql } from './database.js';
 import { Dialogs } from './dialogs.js';
 import { MENU, operators, ordinary } from './players.js';
 import { around, defineRegion } from './realty.js';
-import { ActionBars, captureMode, dialogTitled, lockedChest, lookAtBlock, ownVaultActions, vaultFor } from './vaults.js';
-import { FLOOR, freshSpot, GROUND, standAt } from './world.js';
+import {
+    ActionBars, captureMode, dialogTitled, lockedChest, lookAtBlock, ownVaultActions, placeAllMode, vaultFor,
+} from './vaults.js';
+import { FLOOR, freshSpot, GROUND, rightClick, standAt } from './world.js';
 
 // The line above the hotbar in capture and placement mode: it says, before the click, whether
 // what the player is looking at can be vaulted or placed on, and why not.
@@ -103,4 +106,26 @@ test('placement mode says whether the block looked at can be placed on',
         // An ordinary player on land that is nobody's may not place there.
         await ordinary(server, owner, [MENU]);
         expect(await bars.next('Not here.')).toContain('Not here.');
+    });
+
+test('Place all names the next vault, where it stood and how many are stored, and moves on after a placement',
+    async ({ player, server }) => {
+        const { x, z } = freshSpot();
+        await operators(server, player);
+        await standAt(server, player, x, z);
+        const owner = player.bot.player.uuid;
+        seedVaults(owner, 2);
+        sql(`UPDATE Vault SET material = 'BARREL' WHERE ownerUuid = '${owner}' AND x = 1`);
+        const bars = new ActionBars(player);
+        await placeAllMode(player, new Dialogs(player), bars);
+
+        await lookAtBlock(player, x + 2, GROUND, z + 1);
+        expect(await bars.next('Right-click to place')).toContain('Right-click to place: Chest from 0, 64, 0 | Stored: 2');
+
+        await rightClick(player, x + 2, GROUND, z + 2);
+        expect(await bars.next('Stored: 1')).toContain('Barrel from 1, 64, 0 | Stored: 1');
+
+        // An ordinary player on land that is nobody's may not place there.
+        await ordinary(server, player, [MENU, 'vaultstorage.action.place']);
+        expect(await bars.next('Not here.')).toContain('Not here. Next: Barrel from 1, 64, 0');
     });
