@@ -1,6 +1,6 @@
 import { expect, sleep, test } from '@plugwright/runner';
 import { Dialogs } from './dialogs.js';
-import { operators } from './players.js';
+import { MENU, operators, ordinary } from './players.js';
 import { holdVaultTables, query, seedVaults, sql } from './database.js';
 import {
     ActionBars, adminVaultActions, captureMode, dialogShown, dialogTitled, expectVaults, lock, lockedChest, openWindow,
@@ -380,6 +380,11 @@ test('a second right-click while Place all is in its database step places one va
         await expectBlock(server, x + 3, FLOOR, z + 2, 'air', 'second-click-ignored');
         await expectBlock(server, x + 4, FLOOR, z + 2, 'air', 'third-click-ignored');
         expect(storedVaults(owner)).toEqual(['1']);
+
+        // The ignored clicks did not move the queue on: the second vault, a barrel, is next.
+        await rightClick(player, x + 5, GROUND, z + 2);
+        await expect(player).toHaveReceivedMessage('That was your last vault.');
+        await expectBlock(server, x + 5, FLOOR, z + 2, 'barrel', 'queue-not-moved-by-ignored-clicks');
     });
 
 test('a spot Place all cannot use keeps the same vault for the next right-click',
@@ -398,4 +403,21 @@ test('a spot Place all cannot use keeps the same vault for the next right-click'
         // The first vault is a chest, the second a barrel: the chest was still next.
         await expectBlock(server, x + 3, FLOOR, z + 2, 'chest', 'same-vault-after-a-refusal');
         expect(storedVaults(owner)).toEqual(['1']);
+    });
+
+test('land a player may not use refuses Place all there, keeps the vault and leaves the mode on',
+    { requires: { consoleOutput: 'full' } }, async ({ player, server }) => {
+        const { x, z, owner } = await withSeededVaults(server, player, 2);
+        const bars = new ActionBars(player);
+        await placeAllMode(player, new Dialogs(player), bars);
+        // An ordinary player on land that is nobody's may not place there.
+        await ordinary(server, player, [MENU]);
+
+        await rightClick(player, x + 2, GROUND, z + 2);
+
+        await expect(player).toHaveReceivedMessage('You can\'t place a vault here.');
+        await expectBlock(server, x + 2, FLOOR, z + 2, 'air', 'not-placed-on-land-not-theirs');
+        expect(storedVaults(owner)).toEqual(['0', '1']);
+        // Still in the mode, with the same vault next.
+        expect(await bars.next('Stored: 2')).toContain('Chest from 0, 64, 0');
     });

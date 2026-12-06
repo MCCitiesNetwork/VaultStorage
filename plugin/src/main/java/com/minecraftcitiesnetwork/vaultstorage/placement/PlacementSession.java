@@ -169,7 +169,8 @@ public final class PlacementSession implements Listener {
                     if (failure != null) {
                         plugin.getLogger().log(Level.SEVERE, "Could not read the next vault to place for "
                                 + actor.getName() + ".", failure);
-                        actor.sendMessage(plugin.text().of(MessageKeys.PLACEMENT_FAILED));
+                        // Not "could not be placed": the vault before this one may just have been.
+                        actor.sendMessage(plugin.text().of(MessageKeys.LIST_LOAD_FAILED));
                         end();
                         return;
                     }

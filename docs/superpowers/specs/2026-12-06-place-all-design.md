@@ -99,7 +99,7 @@ No config key, permission node, command or table is added.
 
 ## Error handling
 
-- **The queue cannot be read** (database down): one chat line, `placement.failed`, and the mode
+- **The queue cannot be read** (database down): one chat line, `list.load-failed`, and the mode
   stops. Nothing is claimed at that point, so nothing is left in use.
 - **A placement fails**: `VaultPlacementService` already releases the claim and answers with a
   message key. The session sends it and keeps the same vault.
@@ -140,6 +140,9 @@ No config key, permission node, command or table is added.
 - **A vault removed from earlier in the list by someone else during the mode moves the queue one
   on**, and one vault is passed over until the next run. Positions are cheap and exact in every
   other case; following a vault id instead would need a new query.
+- **A vault that fails to place every time blocks the vaults behind it.** A failed placement
+  keeps the same vault next, so that a bad spot does not lose the player's place in the list.
+  The player places such a vault with Start Placement, or staff look at why it fails.
 - **Start Placement keeps its loading dialog**, because the list is loaded again after it.
 - **The Bedrock form is untested live**, like every other form.
 
@@ -151,5 +154,11 @@ No config key, permission node, command or table is added.
   pages included. "n left" would have been wrong for a queue started on a later page.
 - **`DynamicListener.runs(listener)` is new.** The session asks it before acting on an answer
   from the database, so a mode the player stopped or replaced meanwhile does nothing more.
+- **The action bar's timer is started without asking `plugin.isEnabled()`.** The mode starts
+  from a dialog click, which a disabled plugin does not receive.
+- **A queue that cannot be read answers with `list.load-failed`**, not `placement.failed`: the
+  vault before it may just have been placed, and that sentence says nothing was.
+- **Nothing waits between two placements.** A right-click that arrives after a placement has
+  ended places the next vault, wherever it lands.
 - **A left-click counts the stored vaults again** before it answers, because a placement may
   have ended a moment earlier.
