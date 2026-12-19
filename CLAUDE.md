@@ -18,6 +18,11 @@ changes hands, and lets the owner place them back.
 Java 25, Paper 26.3, Gradle 9.8.2. Every version lives in `gradle/libs.versions.toml`; the
 project version lives in `gradle.properties`.
 
+Every `test` run also writes a JaCoCo coverage report to
+`<project>/build/reports/jacoco/test/html/index.html`. It reports and never fails the build. It
+counts the JUnit tests only, not the live specs, and counts a project's own classes only: a host
+class that a module's test runs shows as uncovered in the host's report.
+
 ## Projects
 
 | Project | Jar | What it is |
