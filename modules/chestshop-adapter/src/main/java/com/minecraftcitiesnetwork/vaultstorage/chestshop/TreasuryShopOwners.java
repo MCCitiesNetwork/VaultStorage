@@ -36,8 +36,8 @@ public final class TreasuryShopOwners implements ContainerOwnerSource {
     private final @NotNull Executor database;
     private final @NotNull Logger logger;
 
-    private TreasuryShopOwners(@NotNull ShopQueryApi shops, @NotNull ContainerAttachments signs,
-                               @NotNull Executor database, @NotNull Logger logger) {
+    TreasuryShopOwners(@NotNull ShopQueryApi shops, @NotNull ContainerAttachments signs,
+                       @NotNull Executor database, @NotNull Logger logger) {
         this.shops = shops;
         this.signs = signs;
         this.database = database;

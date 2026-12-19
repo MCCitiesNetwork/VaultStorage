@@ -12,6 +12,7 @@ import com.minecraftcitiesnetwork.vaultstorage.capture.ContainerBlocks;
 import java.time.Instant;
 import java.util.concurrent.CompletableFuture;
 import java.util.logging.Level;
+import java.util.logging.Logger;
 import com.minecraftcitiesnetwork.vaultstorage.capture.VaultCaptureService;
 
 import com.minecraftcitiesnetwork.vaultstorage.VaultStoragePlugin;
@@ -31,6 +32,7 @@ import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.util.BoundingBox;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -204,12 +206,7 @@ public final class AutoVaultService {
         // over when the last of them has finished.
         passesDispatched
                 .thenCompose(dispatched -> sweep.allWork())
-                .whenCompleteAsync((done, failure) -> {
-                    if (failure != null) {
-                        // Left stored: a sweep cut short, by a stop for one, runs again after a restart.
-                        plugin.getLogger().log(Level.SEVERE, "The auto-vault sweep of " + key.regionId()
-                                + " failed. It will run again after a restart.", failure);
-                    }
+                .whenCompleteAsync((done, failure) -> sweepEnded(failure, key.regionId(), plugin.getLogger(), () -> {
                     // One message per previous owner, however many of their containers were vaulted.
                     sweep.vaultedPerOwner().forEach((owner, count) ->
                             plugin.ownerNotifications().sweepVaulted(owner, initiator, count, key.regionId()));
@@ -217,10 +214,24 @@ public final class AutoVaultService {
                     if (!sweep.vaultedPerOwner().isEmpty() && occupant != null && this.settings.get().notifyOccupant()) {
                         occupant.sendMessage(this.messages.messageFor(RealtyMessages.OCCUPANT_NOTIFIED));
                     }
-                    if (failure == null) {
-                        forget(stored);
-                    }
-                }, plugin.mainThread());
+                }, () -> forget(stored)), plugin.mainThread());
+    }
+
+    /**
+     * Ends a sweep. What was vaulted is told however it ended; the stored sweep is removed only
+     * when nothing failed, a failed read of Bolt's locks included.
+     */
+    static void sweepEnded(@Nullable Throwable failure, @NotNull String regionId, @NotNull Logger logger,
+                           @NotNull Runnable tell, @NotNull Runnable forget) {
+        if (failure != null) {
+            // Left stored: a sweep cut short, by a stop for one, runs again after a restart.
+            logger.log(Level.SEVERE, "The auto-vault sweep of " + regionId
+                    + " failed. It will run again after a restart.", failure);
+        }
+        tell.run();
+        if (failure == null) {
+            forget.run();
+        }
     }
 
     /** Removes the stored sweep: it has run, or has nothing left to do. */

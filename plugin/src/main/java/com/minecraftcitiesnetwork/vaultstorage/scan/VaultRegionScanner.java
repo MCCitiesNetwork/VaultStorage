@@ -7,6 +7,7 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.logging.Level;
+import java.util.logging.Logger;
 import org.bukkit.Chunk;
 import com.minecraftcitiesnetwork.vaultstorage.VaultStoragePlugin;
 import com.minecraftcitiesnetwork.vaultstorage.bolt.BoltService;
@@ -62,21 +63,29 @@ public final class VaultRegionScanner {
         BoundingBox boundingBox = region.boundingBox();
 
         // Bolt reads every lock on the server to find these, off the main thread.
-        boltService.blockProtectionsIn(world, boundingBox).whenComplete((protections, failure) -> {
-            if (failure != null) {
-                plugin.getLogger().log(Level.SEVERE, "Bolt's locks could not be read for a scan of " + regionId + ".", failure);
-                // Still answer: the scan service is waiting to clear its record of this scan.
-                callback.accept(null);
-                return;
-            }
-            try {
-                scan(world, worldGuardService, protections);
-            } catch (RuntimeException ex) {
-                // start() has returned, so the scan service no longer hears of this by itself.
-                plugin.getLogger().log(Level.SEVERE, "The scan of " + regionId + " could not go on.", ex);
-                callback.accept(null);
-            }
-        });
+        boltService.blockProtectionsIn(world, boundingBox).whenComplete((protections, failure) ->
+                onLocks(protections, failure, regionId, plugin.getLogger(),
+                        locks -> scan(world, worldGuardService, locks), () -> callback.accept(null)));
+    }
+
+    /**
+     * Goes on with the scan once the locks are read, or gives it up. Given up, it is still
+     * answered: the scan service is waiting to clear its record of this scan.
+     */
+    static void onLocks(@Nullable List<BlockProtection> locks, @Nullable Throwable failure, @NotNull String regionId,
+                        @NotNull Logger logger, @NotNull Consumer<List<BlockProtection>> scan, @NotNull Runnable giveUp) {
+        if (failure != null) {
+            logger.log(Level.SEVERE, "Bolt's locks could not be read for a scan of " + regionId + ".", failure);
+            giveUp.run();
+            return;
+        }
+        try {
+            scan.accept(locks);
+        } catch (RuntimeException ex) {
+            // start() has returned, so the scan service no longer hears of this by itself.
+            logger.log(Level.SEVERE, "The scan of " + regionId + " could not go on.", ex);
+            giveUp.run();
+        }
     }
 
     /** Main thread, with the locks inside the region's bounding box. */

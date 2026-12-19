@@ -329,7 +329,7 @@ file for its area; a bug found by hand gets a test before its fix.
 | `vault-inventory`, `inventory-edges` | view, edit and copy; putting items in; emptying; an editor who disconnects; delete and transfer while a vault is open |
 | `vault-list`, `menus` | paging; list lines; search by name, owner id and vault id; Back from every screen; the page after a delete; page size on reload; a settings file that does not parse |
 | `admin` | delete with its confirmation, transfer, open by id |
-| `scan`, `scan-edges` | who may scan what; only what the player may vault is listed; the capture permission on a result; the cooldown; region search; overlapping regions at "Here"; paging; filters; teleport; a stale list |
+| `scan`, `scan-edges` | who may scan what; only what the player may vault is listed; the capture permission on a result; the cooldown; region search; overlapping regions at "Here"; paging; filters; teleport; a stale list; a region's lowest rows and the block past them |
 | `policy`, `rules` | members, owners, outsiders and the override; a player's own container; overlapping, touching, stacked and nested regions; WorldGuard parents; signs; an empty frame; an offline heir; GriefPrevention trust |
 | `shapes` | an L-shaped region in capture, scan, "Here" and the sweep: its bounding box does not count |
 | `chestshop` | a shop captured by its sign; an empty shop; a shop nobody locked |
@@ -353,6 +353,8 @@ Not covered live, and why:
   Geyser and join from a Bedrock client: `./gradlew :plugin:plugwrightRunServerLocal -PwithGeyser`.
 - **A sale by auction or by an accepted offer.** Both need Realty's payment scheduler to finish
   the sale. `RealtyOccupantChangeListenerTest` checks the two events are listened for.
+- **A failed read of Bolt's locks.** No spec can make the read fail. `VaultRegionScannerTest`
+  and `SweepEndTest` check what a scan and a sweep do with the failure, not the path to it.
 - **An inventory open cancelled by another plugin.** No plugin on the test server cancels one.
 - **An edit open when the server stops.** The runner disconnects its bots before it stops the
   server, and a disconnect saves the edit by the ordinary path.
