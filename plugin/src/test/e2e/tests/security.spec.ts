@@ -1,8 +1,9 @@
-import { expect, sleep, test } from '@plugwright/runner';
+import { expect, sleep, test, type PlayerWrapper } from '@plugwright/runner';
 import { query } from './database.js';
 import { Dialogs } from './dialogs.js';
 import { MENU, ordinary } from './players.js';
-import { dialogTitled, ownVaultActions, vaultFor } from './vaults.js';
+import { adminVaultActions, dialogTitled, expectVaults, ownVaultActions, vaultFor, vaultItemCount } from './vaults.js';
+import { expectBlock, FLOOR, GROUND, rightClick } from './world.js';
 
 // What a client could send that the menus never offer. A dialog's answer comes from the
 // client, so a modified client can put anything in it.
@@ -104,4 +105,88 @@ test('a player who loses the place permission after opening the menu cannot plac
         // Opened again, the menu lists only what the player may do.
         const reopened = await ownVaultActions(owner, dialogs);
         expect(reopened.buttons.some((button) => button.label.includes('Place Block'))).toBe(false);
+    });
+
+// A menu stays on the client while the world moves on. These vaults are transferred while a
+// player still has the old owner's menu in front of them.
+
+/** Staff give the owner's only vault to someone else. */
+async function transferAway(server: any, owner: PlayerWrapper, to: PlayerWrapper): Promise<void> {
+    const [vault] = query(`SELECT uuid FROM Vault WHERE ownerUuid = '${owner.bot.player.uuid}'`);
+    await server.execute(`vault transfer ${vault} ${to.username}`);
+    await expectVaults(to, 1);
+}
+
+/** The vault is whole, its new owner's, and nobody holds it. */
+function expectUntouched(to: PlayerWrapper): void {
+    expect(vaultItemCount(to)).toBe(2);
+    expect(query(`SELECT claimToken IS NULL FROM Vault WHERE ownerUuid = '${to.bot.player.uuid}'`)).toEqual(['1']);
+}
+
+for (const action of ['edit', 'view', 'copy']) {
+    test(`a vault transferred while its old owner has its menu open is not opened for them to ${action}`,
+        async ({ player, createPlayer, server }) => {
+            const [owner, to] = await Promise.all([createPlayer(), createPlayer()]);
+            await vaultFor(server, player, owner);
+            const actions = await ownVaultActions(owner, new Dialogs(owner));
+            await transferAway(server, owner, to);
+
+            actions.click('Open Inventory', { ACTION: action });
+
+            await expect(owner).toHaveReceivedMessage('It has been placed, deleted or transferred.');
+            await sleep(500);
+            expect((owner.bot as any).currentWindow ?? null).toBe(null);
+            expectUntouched(to);
+        });
+}
+
+test('a vault transferred during Start Placement is not placed, and its old owner is taken to their list',
+    { requires: { consoleOutput: 'full' } }, async ({ player, createPlayer, server }) => {
+        const [owner, to] = await Promise.all([createPlayer(), createPlayer()]);
+        const { x, z } = await vaultFor(server, player, owner);
+        const dialogs = new Dialogs(owner);
+        (await ownVaultActions(owner, dialogs)).click('Place Block');
+        (await dialogTitled(dialogs, 'Vault Placement')).click('Start Placement');
+        await sleep(300);
+        await transferAway(server, owner, to);
+
+        await rightClick(owner, x + 2, GROUND, z + 2);
+
+        // Not back to the vault's own menu: the vault is someone else's.
+        const list = await dialogTitled(dialogs, 'Browse Vaults');
+        expect(list.buttons.some((button) => button.label.includes('Vault #'))).toBe(false);
+        await expectBlock(server, x + 2, FLOOR, z + 2, 'air', 'transferred-vault-not-placed');
+        expectUntouched(to);
+    });
+
+test('a vault staff found by its owner\'s name and that was transferred since is not placed for the new owner',
+    { requires: { consoleOutput: 'full' } }, async ({ player, createPlayer, server }) => {
+        const [owner, to] = await Promise.all([createPlayer(), createPlayer()]);
+        const { x, z } = await vaultFor(server, player, owner);
+        const dialogs = new Dialogs(player);
+        (await adminVaultActions(player, dialogs, owner.username)).click('Place Block');
+        (await dialogTitled(dialogs, 'Vault Placement')).click('Start Placement');
+        await sleep(300);
+        await transferAway(server, owner, to);
+
+        await rightClick(player, x + 2, GROUND, z + 2);
+
+        await expect(player).toHaveReceivedMessage('It has been placed, deleted or transferred.');
+        await expectBlock(server, x + 2, FLOOR, z + 2, 'air', 'staff-did-not-place-it');
+        expectUntouched(to);
+    });
+
+test('a vault transferred while staff are asked to confirm its delete is not deleted',
+    async ({ player, createPlayer, server }) => {
+        const [owner, to] = await Promise.all([createPlayer(), createPlayer()]);
+        await vaultFor(server, player, owner);
+        const dialogs = new Dialogs(player);
+        (await adminVaultActions(player, dialogs, owner.username)).click('Delete');
+        const confirm = await dialogs.next();
+        await transferAway(server, owner, to);
+
+        confirm.click('Delete');
+
+        await expect(player).toHaveReceivedMessage('It has been placed, deleted or transferred.');
+        expectUntouched(to);
     });

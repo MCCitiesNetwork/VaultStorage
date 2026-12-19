@@ -10,6 +10,8 @@ import com.minecraftcitiesnetwork.vaultstorage.database.VaultRepository;
 import com.minecraftcitiesnetwork.vaultstorage.database.VaultSummary;
 import com.minecraftcitiesnetwork.vaultstorage.names.Names;
 import com.minecraftcitiesnetwork.vaultstorage.names.UniqueIdentifierResolver;
+import com.minecraftcitiesnetwork.vaultstorage.permission.Permissions;
+import com.minecraftcitiesnetwork.vaultstorage.placement.PlacementSession;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -49,7 +51,12 @@ public final class VaultListMenu extends ChildMenuImp {
     private record Entry(@NotNull VaultSummary vault, @NotNull String ownerName, int index) {
     }
 
-    private record Loaded(@NotNull List<Entry> entries, @NotNull Paging paging) {
+    /** @param owner the one owner the list covers, or null when it covers everyone's vaults or a single vault */
+    private record Loaded(@NotNull List<Entry> entries, @NotNull Paging paging, @Nullable UUID owner) {
+    }
+
+    /** A page, and the scope it was read for. */
+    private record Read(@NotNull Scope scope, @NotNull VaultPage page) {
     }
 
     /** Opens the first page. */
@@ -120,9 +127,15 @@ public final class VaultListMenu extends ChildMenuImp {
                 // Back from the vault returns to this page of this search.
                 builder.tooltipButton(label, Component.join(JoinConfiguration.newlines(), details), LABEL_WIDTH,
                         actor -> new VaultActionMenu(actor, parentMenu(),
-                        this.uiContext, entry.vault().uuid(), label, details,
+                        this.uiContext, entry.vault().uuid(), entry.vault().ownerUuid(), label, details,
                         returning -> at(returning, this.query, paging.page()).open()).open());
             }
+        }
+        UUID owner = page.owner();
+        if (owner != null && !page.entries().isEmpty()) {
+            // From the first vault of this page on, one right-click each.
+            permissionButton(builder, Permissions.ACTION_PLACE, plugin.text().of(MessageKeys.LIST_PLACE_ALL_BTN),
+                    actor -> PlacementSession.start(plugin, actor, owner, paging.offset()));
         }
         if (paging.hasPrevious()) {
             builder.button(plugin.text().of(MessageKeys.LIST_PREV_BTN),
@@ -210,17 +223,18 @@ public final class VaultListMenu extends ChildMenuImp {
     private void load() {
         Executor mainThread = plugin.mainThread();
         scope(plugin)
-                .thenApplyAsync(scope -> read(plugin.repository(), scope), plugin.databaseExecutor())
-                .thenCompose(page -> plugin.names()
-                        .displayNames(page.vaults().stream().map(VaultSummary::ownerUuid).toList())
+                .thenApplyAsync(scope -> new Read(scope, read(plugin.repository(), scope)), plugin.databaseExecutor())
+                .thenCompose(read -> plugin.names()
+                        .displayNames(read.page().vaults().stream().map(VaultSummary::ownerUuid).toList())
                         .thenApply(names -> {
+                            VaultPage page = read.page();
                             Paging paging = Paging.of(page.total(), pageSize(), this.requestedPage);
                             List<Entry> entries = new ArrayList<>();
                             int index = paging.offset() + 1;
                             for (VaultSummary vault : page.vaults()) {
                                 entries.add(new Entry(vault, names.getOrDefault(vault.ownerUuid(), Names.shortId(vault.ownerUuid())), index++));
                             }
-                            return new Loaded(entries, paging);
+                            return new Loaded(entries, paging, read.scope().owner());
                         }))
                 .thenAcceptAsync(result -> {
                     if (player.isOnline()) {

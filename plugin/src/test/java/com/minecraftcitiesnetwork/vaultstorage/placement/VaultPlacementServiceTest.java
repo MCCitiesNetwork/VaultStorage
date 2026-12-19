@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Logger;
 import org.bukkit.Location;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -107,8 +108,12 @@ class VaultPlacementServiceTest {
             Runnable::run, Runnable::run, Logger.getAnonymousLogger());
 
     private Result place() {
+        return place(null);
+    }
+
+    private Result place(@Nullable UUID shownAs) {
         AtomicReference<Result> result = new AtomicReference<>();
-        this.service.placeFromDatabaseRelativeAsync(VAULT, TARGET, result::set);
+        this.service.placeFromDatabaseRelativeAsync(VAULT, shownAs, TARGET, result::set);
         return result.get();
     }
 
@@ -182,5 +187,19 @@ class VaultPlacementServiceTest {
         Assertions.assertTrue(result.success());
         Assertions.assertTrue(this.store.claimed);
         Assertions.assertEquals(new Result(false, MessageKeys.INVENTORY_IN_USE), place());
+    }
+
+    @Test
+    void aVaultStillItsOwnersIsPlaced() {
+        Assertions.assertTrue(place(OWNER).success());
+    }
+
+    @Test
+    void aVaultTransferredSinceItWasShownIsReleasedAndNotPlaced() {
+        Result result = place(UUID.fromString("00000000-0000-0000-0000-00000000000b"));
+
+        Assertions.assertEquals(new Result(false, MessageKeys.INVENTORY_NOT_FOUND), result);
+        Assertions.assertEquals(List.of("claim", "release"), this.log);
+        Assertions.assertTrue(this.store.exists);
     }
 }

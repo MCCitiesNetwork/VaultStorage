@@ -51,10 +51,13 @@ public final class VaultPlacementService {
      * Places the vault at the target. The callback runs on the main thread.
      *
      * @param vaultUuid vault id
+     * @param owner     whose vault the actor was shown, or null when any owner's will do. A vault
+     *                  transferred meanwhile is answered as one that is gone.
      * @param targetLoc location to place (must be in a loaded world)
      * @param callback result consumer (main thread), may be null
      */
-    public void placeFromDatabaseRelativeAsync(@NotNull UUID vaultUuid, @NotNull Location targetLoc,
+    public void placeFromDatabaseRelativeAsync(@NotNull UUID vaultUuid, @Nullable UUID owner,
+                                               @NotNull Location targetLoc,
                                                @Nullable Consumer<Result> callback) {
         Consumer<Result> reply = callback == null ? result -> { } : callback;
 
@@ -64,6 +67,10 @@ public final class VaultPlacementService {
                             CompletableFuture.completedFuture(new Result(false, MessageKeys.INVENTORY_NOT_FOUND));
                     case ClaimResult.AlreadyClaimed held ->
                             CompletableFuture.completedFuture(new Result(false, MessageKeys.INVENTORY_IN_USE));
+                    // Asked of the claimed vault: a claim keeps it from being transferred.
+                    case ClaimResult.Claimed claimed when owner != null
+                            && !owner.equals(claimed.vault().vault().ownerUuid()) ->
+                            release(claimed.claim(), new Result(false, MessageKeys.INVENTORY_NOT_FOUND));
                     case ClaimResult.Claimed claimed -> placeClaimed(claimed.vault(), claimed.claim(), targetLoc);
                 }, this.mainThread)
                 .exceptionally(failure -> {
@@ -85,11 +92,7 @@ public final class VaultPlacementService {
             placed = new Result(false, MessageKeys.PLACEMENT_FAILED);
         }
         if (!placed.success()) {
-            Result refused = placed;
-            return CompletableFuture.supplyAsync(() -> {
-                this.store.release(claim);
-                return refused;
-            }, this.database);
+            return release(claim, placed);
         }
         try {
             this.world.protect(targetLoc, stored.vault().ownerUuid());
@@ -113,6 +116,14 @@ public final class VaultPlacementService {
                         + " but could not be deleted. Delete it by hand.", ex);
             }
             return done;
+        }, this.database);
+    }
+
+    /** Gives the vault back, then answers with the refusal. */
+    private @NotNull CompletableFuture<Result> release(@NotNull Claim claim, @NotNull Result refused) {
+        return CompletableFuture.supplyAsync(() -> {
+            this.store.release(claim);
+            return refused;
         }, this.database);
     }
 

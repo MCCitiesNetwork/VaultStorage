@@ -4,7 +4,7 @@ import { operators } from './players.js';
 import {
     captureMode, clickEntity, entityIdAt, expectVaults, lock, lockedChest, placeFirstVault, vaultCount, vaultItemCount,
 } from './vaults.js';
-import { expectBlock, expectItem, FLOOR, freshSpot, leftClick, rightClick, standAt } from './world.js';
+import { expectBlock, expectItem, FLOOR, freshSpot, leftClick, rightClick, rightClickBothHands, standAt } from './world.js';
 
 // What a capture meets beyond a stocked, locked chest.
 
@@ -295,4 +295,23 @@ test('a second click on a chest while its capture is still being saved does not 
         await expectBlock(server, x + 2, FLOOR, z, 'air', 'triple-clicked-chest-gone');
         expect(vaultCount(owner)).toBe(1);
         expect(vaultItemCount(owner)).toBe(2);
+    });
+
+test('capture mode leaves what is in the off hand alone',
+    { requires: { consoleOutput: 'full' } }, async ({ player, createPlayer, server }) => {
+        const owner = await createPlayer();
+        const { x, z } = freshSpot();
+        await operators(server, player, owner);
+        await standAt(server, player, x, z);
+        await standAt(server, owner, x, z + 1);
+        await lockedChest(server, owner, x + 2, z);
+        await server.execute(`minecraft:item replace entity ${player.username} weapon.offhand with minecraft:dirt 5`);
+        await captureMode(player);
+
+        await rightClickBothHands(player, x + 2, FLOOR, z);
+
+        await expect(player).toHaveReceivedMessage('Vaulted.');
+        await expectBlock(server, x + 2, FLOOR + 1, z, 'air', 'no-dirt-on-the-chest');
+        await server.execute(`execute if items entity ${player.username} weapon.offhand minecraft:dirt[minecraft:count=5] run say captured-without-the-dirt`);
+        await expect(server).toHaveReceivedMessage('captured-without-the-dirt');
     });

@@ -38,6 +38,11 @@ public final class DynamicListener {
         this.registered = false;
     }
 
+    /** Whether this is the listener receiving events now: not one that was stopped or replaced. */
+    public boolean runs(@NotNull Listener candidate) {
+        return this.registered && this.listener == candidate;
+    }
+
     /** Stops and forgets the listener. */
     public void close() {
         stop();

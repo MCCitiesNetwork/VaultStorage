@@ -162,3 +162,35 @@ export async function sneak(player: PlayerWrapper, held: boolean): Promise<void>
     (player.bot as any).setControlState('sneak', held);
     await sleep(200);
 }
+
+/**
+ * Right-clicks the top of a block as a real client does when its main hand finds nothing to do:
+ * the main hand's click, and at once the off hand's.
+ */
+export async function rightClickBothHands(player: PlayerWrapper, x: number, y: number, z: number): Promise<void> {
+    await waitUntil(() => player.bot.blockAt(new Vec3(x, y, z)) !== null,
+        { timeout: 10000, message: `${player.username} has no block loaded at ${x},${y},${z}` });
+    for (const hand of [0, 1]) {
+        (player.bot as any)._client.write('block_place', {
+            hand, location: { x, y, z }, direction: 1,
+            cursorX: 0.5, cursorY: 0.5, cursorZ: 0.5,
+            insideBlock: false, worldBorderHit: false, sequence: clickSequence++,
+        });
+    }
+    await sleep(100);
+}
+
+/** Right-clicks the top of a block, with a left-click on its heels as some plugins cause one. */
+export async function rightClickWithEcho(player: PlayerWrapper, x: number, y: number, z: number): Promise<void> {
+    await waitUntil(() => player.bot.blockAt(new Vec3(x, y, z)) !== null,
+        { timeout: 10000, message: `${player.username} has no block loaded at ${x},${y},${z}` });
+    const client = (player.bot as any)._client;
+    client.write('block_place', {
+        hand: 0, location: { x, y, z }, direction: 1,
+        cursorX: 0.5, cursorY: 0.5, cursorZ: 0.5,
+        insideBlock: false, worldBorderHit: false, sequence: clickSequence++,
+    });
+    client.write('block_dig', { status: 0, location: { x, y, z }, face: 1, sequence: clickSequence++ });
+    client.write('block_dig', { status: 1, location: { x, y, z }, face: 1, sequence: clickSequence++ });
+    await sleep(100);
+}

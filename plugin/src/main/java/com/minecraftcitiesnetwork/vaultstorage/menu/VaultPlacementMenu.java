@@ -3,6 +3,7 @@ package com.minecraftcitiesnetwork.vaultstorage.menu;
 import com.minecraftcitiesnetwork.vaultstorage.config.MessageKeys;
 import com.minecraftcitiesnetwork.vaultstorage.database.VaultFilter;
 import com.minecraftcitiesnetwork.vaultstorage.permission.Permissions;
+import com.minecraftcitiesnetwork.vaultstorage.placement.PlacementActionBar;
 import com.minecraftcitiesnetwork.vaultstorage.placement.PlacementRules;
 import com.minecraftcitiesnetwork.vaultstorage.placement.PlayerPlaceVaultEvent;
 import com.minecraftcitiesnetwork.vaultstorage.placement.VaultPlacementService;
@@ -31,18 +32,21 @@ public final class VaultPlacementMenu extends ChildMenuImp {
 
     private final @NotNull UUID vaultId;
     private final @NotNull VaultUIContext context;
+    private final @NotNull UUID shownOwner;
     private final @NotNull Consumer<Player> toVault;
     private final @NotNull Consumer<Player> toList;
 
     /**
-     * @param toVault where Back leads: the vault this placement is for
-     * @param toList  where a finished placement leads: the list the vault was picked from
+     * @param shownOwner whose vault the player was shown; a vault transferred since is not placed
+     * @param toVault    where Back leads: the vault this placement is for
+     * @param toList     where a finished placement leads, and one whose vault is gone: the list it was picked from
      */
     public VaultPlacementMenu(@NotNull Player player, @NotNull ParentMenu parent, @NotNull UUID vaultId,
-                              @NotNull VaultUIContext context, @NotNull Consumer<Player> toVault,
+                              @NotNull UUID shownOwner, @NotNull VaultUIContext context, @NotNull Consumer<Player> toVault,
                               @NotNull Consumer<Player> toList) {
         super(player, parent);
         this.vaultId = vaultId;
+        this.shownOwner = shownOwner;
         this.context = context;
         this.toVault = toVault;
         this.toList = toList;
@@ -71,17 +75,23 @@ public final class VaultPlacementMenu extends ChildMenuImp {
         final BukkitTask[] actionbarTask = new BukkitTask[1];
 
         session.dynamicListener().setListener(new Listener() {
+            /** True from the click that places until its answer. Main thread only. */
+            private boolean placing;
+
             @EventHandler
             public void onInteract(@NotNull PlayerInteractEvent event) {
                 if (!event.getPlayer().getUniqueId().equals(actor.getUniqueId())) return;
-
-                // Ignore off-hand events to prevent duplicate processing
-                if (event.getHand() == EquipmentSlot.OFF_HAND) return;
 
                 // Verify session is still in PLACEMENT mode
                 if (session.mode() != Mode.PLACEMENT) return;
 
                 Action action = event.getAction();
+                if (event.getHand() == EquipmentSlot.OFF_HAND || placing) {
+                    // The off hand sends the same click a second time. Refused, or what is in that
+                    // hand would be put down where the vault is about to go.
+                    if (action == Action.RIGHT_CLICK_BLOCK) event.setCancelled(true);
+                    return;
+                }
                 if (action == Action.LEFT_CLICK_AIR || action == Action.LEFT_CLICK_BLOCK) {
                     event.setCancelled(true);
                     session.dynamicListener().stop();
@@ -114,14 +124,17 @@ public final class VaultPlacementMenu extends ChildMenuImp {
 
                 VaultPlacementService placement = plugin.placementService();
                 new LoadingMenu(actor, parentMenu(), Map.of("%player%", actor.getName(), "%vault%", String.valueOf(vaultId))).open();
-                // Stop session listener and actionbar (single placement then exit mode)
-                session.dynamicListener().stop();
+                // One placement, then the mode ends: with the answer, so that the off hand's half
+                // of this click is still refused.
+                placing = true;
                 if (actionbarTask[0] != null) actionbarTask[0].cancel();
                 session.clearActionBarTask();
-                session.switchTo(Mode.NONE);
 
                 // The reply comes on the main thread.
-                placement.placeFromDatabaseRelativeAsync(vaultId, targetLoc, result -> {
+                placement.placeFromDatabaseRelativeAsync(vaultId, shownOwner, targetLoc, result -> {
+                    if (session.dynamicListener().runs(this)) {
+                        session.switchTo(Mode.NONE);
+                    }
                     if (!actor.isOnline()) {
                         return;
                     }
@@ -149,6 +162,9 @@ public final class VaultPlacementMenu extends ChildMenuImp {
                                             .execute(actor::closeDialog);
                                     return null;
                                 });
+                    } else if (MessageKeys.INVENTORY_NOT_FOUND.equals(result.messageKey())) {
+                        // Gone, or someone else's by now: its own menu has nothing left to offer.
+                        toList.accept(actor);
                     } else {
                         // Nothing was placed and the vault is still there: back to it, to try again.
                         toVault.accept(actor);
@@ -164,12 +180,12 @@ public final class VaultPlacementMenu extends ChildMenuImp {
                     cancel();
                     return;
                 }
-                Block target = actor.getTargetBlockExact(6);
+                Location target = PlacementActionBar.spotLookedAt(actor);
                 if (target == null) {
                     actor.sendActionBar(plugin.text().of(MessageKeys.PLACEMENT_ACTION_BAR_IDLE));
                     return;
                 }
-                boolean allowed = mayPlaceAt(actor, target.getLocation()) == PlacementRules.Decision.ALLOWED;
+                boolean allowed = mayPlaceAt(actor, target) == PlacementRules.Decision.ALLOWED;
                 actor.sendActionBar(plugin.text().of(allowed
                         ? MessageKeys.PLACEMENT_ACTION_BAR_PLACEABLE : MessageKeys.PLACEMENT_ACTION_BAR_NOT_PLACEABLE));
             }

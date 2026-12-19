@@ -126,6 +126,28 @@ export async function placeFirstVault(owner: PlayerWrapper, dialogs: Dialogs, x:
     await rightClick(owner, x, FLOOR - 1, z);
 }
 
+/**
+ * The player opens their own list and chooses Place all on its first page. Returns once the
+ * mode has read its first vault, so the next right-click places it.
+ */
+export async function placeAllMode(player: PlayerWrapper, dialogs: Dialogs, bars: ActionBars): Promise<void> {
+    player.chat('/vault');
+    (await dialogTitled(dialogs, 'Vault Storage')).click('Browse Vaults');
+    (await dialogTitled(dialogs, 'Browse Vaults')).click('Place all');
+    await expect(player).toHaveReceivedMessage('Right-click where each vault should go');
+    await bars.next('Stored:');
+}
+
+/** Whether a dialog reaches the player within the time. For modes that must not open one. */
+export async function dialogShown(dialogs: Dialogs, withinMs: number): Promise<boolean> {
+    try {
+        await dialogs.next(withinMs);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 /** Right-clicks an entity. Written as a packet, like block clicks: see rightClick in world.ts. */
 export function clickEntity(player: PlayerWrapper, entityId: number): void {
     // "Interact at": the form a client sends with the point it clicked. The plain interact form

@@ -129,6 +129,15 @@ public final class MessageKeys {
     public static final String PLACEMENT_TARGET_NOT_EMPTY = "placement.target-not-empty";
     public static final String PLACEMENT_BLOCK_PLACED = "placement.block-placed";
     public static final String PLACEMENT_VAULT_PLACED = "placement.vault-placed";
+    public static final String LIST_PLACE_ALL_BTN = "list.place-all-btn";
+    public static final String PLACEMENT_ALL_STARTED = "placement.all-started";
+    public static final String PLACEMENT_ALL_ACTION_BAR_IDLE = "placement.all-action-bar-idle";
+    public static final String PLACEMENT_ALL_ACTION_BAR_PLACEABLE = "placement.all-action-bar-placeable";
+    public static final String PLACEMENT_ALL_ACTION_BAR_NOT_PLACEABLE = "placement.all-action-bar-not-placeable";
+    public static final String PLACEMENT_ALL_ACTION_BAR_BUSY = "placement.all-action-bar-busy";
+    public static final String PLACEMENT_ALL_SKIPPED_IN_USE = "placement.all-skipped-in-use";
+    public static final String PLACEMENT_ALL_STOPPED = "placement.all-stopped";
+    public static final String PLACEMENT_ALL_FINISHED = "placement.all-finished";
 
     public static final String CAPTURE_NO_PERMISSION = "capture.no-permission";
     public static final String CAPTURE_DOUBLE_CHEST_ORDER = "capture.double-chest-order";

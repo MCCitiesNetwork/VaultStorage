@@ -223,8 +223,9 @@ public final class VaultCommand {
                 })
                 .thenAcceptAsync(outcome -> {
                     switch (outcome) {
-                        case OpenOutcome.Allowed allowed ->
-                                plugin.inventoryService().openVirtualInventory(player, vault, action.get());
+                        // Someone who may open only their own is held to that when it is loaded, too.
+                        case OpenOutcome.Allowed allowed -> plugin.inventoryService()
+                                .openVirtualInventory(player, vault, mayOpenAny ? null : opener, action.get());
                         case OpenOutcome.NoSuchVault missing ->
                                 player.sendMessage(messages.messageFor(MessageKeys.INVENTORY_NOT_FOUND));
                         case OpenOutcome.NotYours notYours ->

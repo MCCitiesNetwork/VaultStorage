@@ -58,6 +58,8 @@ list:
   items-many: '<white><count></white> <gray>items</gray>'
   prev-btn: '<yellow>< Prev</yellow>'
   next-btn: '<yellow>Next ></yellow>'
+  # Starts placing every vault on the list, one right-click each. Shown when the list is one owner's.
+  place-all-btn: '<green><bold>Place all</bold></green>'
   # <page> <pages> <count>
   page-label: '<gray>Page <page> / <pages> (<count> vaults)</gray>'
   load-failed: '<red>The vault list could not be loaded. Your vaults are safe; try again in a moment.</red>'
@@ -143,6 +145,18 @@ placement:
   target-not-empty: '<red>There is already a block there. Right-click somewhere with an empty space.</red>'
   block-placed: '<green>Block placed.</green>'
   vault-placed: '<green>Vault placed. It is locked to its owner again.</green>'
+  # Place all: one vault after another, with no menu in between.
+  all-started: '<gray>Right-click where each vault should go, one after another. The action bar shows which vault is next. Left-click stops.</gray>'
+  # The action bar. <material> <x> <y> <z>: the next vault and where it stood. <stored>: how many are still stored.
+  all-action-bar-idle: '<yellow>Next:</yellow> <white><material></white> <gray>from <x>, <y>, <z></gray> <dark_gray>|</dark_gray> <gray>Stored:</gray> <white><stored></white>'
+  all-action-bar-placeable: '<green>Right-click to place:</green> <white><material></white> <gray>from <x>, <y>, <z></gray> <dark_gray>|</dark_gray> <gray>Stored:</gray> <white><stored></white>'
+  all-action-bar-not-placeable: '<red>Not here.</red> <yellow>Next:</yellow> <white><material></white> <gray>from <x>, <y>, <z></gray> <dark_gray>|</dark_gray> <gray>Stored:</gray> <white><stored></white>'
+  all-action-bar-busy: '<yellow>Working...</yellow>'
+  all-skipped-in-use: '<yellow>A vault was skipped because it is in use. Choose Place all again later to place it.</yellow>'
+  # <stored>
+  all-stopped: 'Stopped placing. Vaults still in storage: <stored>.'
+  # <stored>
+  all-finished: '<green>That was the last vault on the list.</green> <gray>Vaults still in storage: <stored>.</gray>'
 
 # Capture mode: chat lines and the action bar.
 capture:
@@ -184,7 +198,7 @@ inventory:
   # <owner> <action>
   title: '<white>Owner: </white><gold><owner></gold><gray> - <action></gray>'
   in-use: '<red>Someone else has that vault open. Try again when they have closed it.</red>'
-  not-found: '<red>That vault no longer exists. It has been placed or deleted.</red>'
+  not-found: '<red>That vault no longer exists here. It has been placed, deleted or transferred.</red>'
   open-failed: '<red>The vault could not be opened. Try again in a moment.</red>'
   save-failed: '<red>Your changes to the vault could not be saved. Tell staff what you moved.</red>'
 

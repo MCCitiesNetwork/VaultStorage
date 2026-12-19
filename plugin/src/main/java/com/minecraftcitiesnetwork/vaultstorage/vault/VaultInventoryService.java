@@ -50,17 +50,22 @@ public final class VaultInventoryService implements Listener {
     private static final int MAX_SIZE = 54;
     private static final int ROW = 9;
 
-    /** Opens a virtual inventory for the given vault id and action. */
-    public void openVirtualInventory(@NotNull Player player, @NotNull UUID vaultId, @NotNull VaultAction action) {
-        openVirtualInventory(player, vaultId, action, null, null);
+    /** Opens the vault for the player with no menu around it; see the other overload for {@code owner}. */
+    public void openVirtualInventory(@NotNull Player player, @NotNull UUID vaultId, @Nullable UUID owner,
+                                     @NotNull VaultAction action) {
+        openVirtualInventory(player, vaultId, owner, action, null, null);
     }
 
     /**
      * Opens the vault for the player, if they may use the action. With a parent menu, a loading
      * menu is shown meanwhile. Main thread.
      * {@code reopenCallback} runs on the main thread after the inventory closes.
+     *
+     * @param owner whose vault the player was shown or may open, or null when any owner's will do.
+     *              A vault transferred meanwhile is answered as one that is gone.
      */
-    public void openVirtualInventory(@NotNull Player player, @NotNull UUID vaultId, @NotNull VaultAction action,
+    public void openVirtualInventory(@NotNull Player player, @NotNull UUID vaultId, @Nullable UUID owner,
+                                     @NotNull VaultAction action,
                                      @Nullable ParentMenu parentMenu, @Nullable Runnable reopenCallback) {
         // Checked here, where every way of opening a vault ends up. A menu lists only the actions
         // a player may use, but its answer comes from the client and can name any of them.
@@ -77,14 +82,14 @@ public final class VaultInventoryService implements Listener {
         // Set once this open holds the vault. Without it there is nothing of this open's to release.
         AtomicReference<Claim> claimed = new AtomicReference<>();
         CompletableFuture
-                .supplyAsync(() -> load(plugin, vaultId, editing, claimed), plugin.databaseExecutor())
+                .supplyAsync(() -> load(plugin, vaultId, owner, editing, claimed), plugin.databaseExecutor())
                 .thenCompose(loaded -> {
                     if (loaded.vault().isEmpty()) {
                         return CompletableFuture.completedFuture(Map.entry(loaded, ""));
                     }
-                    UUID owner = loaded.vault().get().vault().ownerUuid();
-                    return plugin.names().nameOf(owner).thenApply(name ->
-                            Map.entry(loaded, name.filter(found -> !found.isBlank()).orElse(owner.toString())));
+                    UUID current = loaded.vault().get().vault().ownerUuid();
+                    return plugin.names().nameOf(current).thenApply(name ->
+                            Map.entry(loaded, name.filter(found -> !found.isBlank()).orElse(current.toString())));
                 })
                 .thenAcceptAsync(entry -> {
                     Loaded loaded = entry.getKey();
@@ -128,10 +133,15 @@ public final class VaultInventoryService implements Listener {
     private record Loaded(@NotNull Optional<StoredVault> vault, @NotNull String refusal) {
     }
 
-    private static @NotNull Loaded load(@NotNull VaultStoragePlugin plugin, @NotNull UUID vaultId, boolean editing,
-                                        @NotNull AtomicReference<Claim> claimed) {
+    private static @NotNull Loaded load(@NotNull VaultStoragePlugin plugin, @NotNull UUID vaultId, @Nullable UUID owner,
+                                        boolean editing, @NotNull AtomicReference<Claim> claimed) {
         if (editing) {
             return switch (plugin.repository().claim(vaultId)) {
+                // Asked of the claimed vault: a claim keeps it from being transferred.
+                case ClaimResult.Claimed held when isSomeoneElses(held.vault(), owner) -> {
+                    plugin.claimReleases().release(held.claim());
+                    yield new Loaded(Optional.empty(), MessageKeys.INVENTORY_NOT_FOUND);
+                }
                 case ClaimResult.Claimed held -> {
                     claimed.set(held.claim());
                     yield new Loaded(Optional.of(held.vault()), "");
@@ -141,9 +151,15 @@ public final class VaultInventoryService implements Listener {
             };
         }
         return switch (plugin.repository().find(vaultId)) {
+            case FindResult.Found found when isSomeoneElses(found.vault(), owner) ->
+                    new Loaded(Optional.empty(), MessageKeys.INVENTORY_NOT_FOUND);
             case FindResult.Found found -> new Loaded(Optional.of(found.vault()), "");
             case FindResult.NoSuchVault missing -> new Loaded(Optional.empty(), MessageKeys.INVENTORY_NOT_FOUND);
         };
+    }
+
+    private static boolean isSomeoneElses(@NotNull StoredVault stored, @Nullable UUID owner) {
+        return owner != null && !owner.equals(stored.vault().ownerUuid());
     }
 
     private static void releaseIfClaimed(@NotNull VaultStoragePlugin plugin, @NotNull AtomicReference<Claim> claimed) {
