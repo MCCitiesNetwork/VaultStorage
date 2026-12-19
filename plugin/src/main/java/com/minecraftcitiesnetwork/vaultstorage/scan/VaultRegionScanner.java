@@ -7,6 +7,7 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.logging.Level;
+import java.util.logging.Logger;
 import org.bukkit.Chunk;
 import com.minecraftcitiesnetwork.vaultstorage.VaultStoragePlugin;
 import com.minecraftcitiesnetwork.vaultstorage.bolt.BoltService;
@@ -20,10 +21,8 @@ import org.bukkit.entity.Player;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.util.BoundingBox;
 import org.popcraft.bolt.protection.BlockProtection;
-import org.popcraft.bolt.protection.Protection;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -37,8 +36,8 @@ public final class VaultRegionScanner {
     private final String regionId;
     private final VaultUIContext uiContext;
     private final Consumer<List<ScanResult>> callback;
-    /** Chunks held loaded for this scan. Main thread only. */
-    private final List<Chunk> heldChunks = new ArrayList<>();
+    /** Each lets go of a chunk held loaded for this scan. Main thread only. */
+    private final List<Runnable> heldChunks = new ArrayList<>();
 
     public VaultRegionScanner(@NotNull VaultStoragePlugin plugin, @NotNull Player player, @NotNull String regionId, @NotNull VaultUIContext uiContext, @NotNull Consumer<List<ScanResult>> callback) {
         this.plugin = plugin;
@@ -63,17 +62,53 @@ public final class VaultRegionScanner {
 
         BoundingBox boundingBox = region.boundingBox();
 
-        Collection<Protection> protections = boltService.getProtections(boundingBox, world);
-        if (protections == null || protections.isEmpty()) {
+        // Bolt reads every lock on the server to find these, off the main thread.
+        boltService.blockProtectionsIn(world, boundingBox).whenComplete((protections, failure) ->
+                onLocks(protections, failure, regionId, plugin.getLogger(),
+                        locks -> scan(world, worldGuardService, locks), () -> {
+                            tellFailed(plugin, player);
+                            callback.accept(null);
+                        }));
+    }
+
+    /** Ends the loading dialog and says the scan could not run. The reason is in the log. */
+    static void tellFailed(@NotNull VaultStoragePlugin plugin, @NotNull Player player) {
+        player.closeDialog();
+        player.sendMessage(plugin.text().of(MessageKeys.SCAN_FAILED));
+    }
+
+    /**
+     * Goes on with the scan once the locks are read, or gives it up. Given up, it is still
+     * answered: the scan service is waiting to clear its record of this scan.
+     */
+    static void onLocks(@Nullable List<BlockProtection> locks, @Nullable Throwable failure, @NotNull String regionId,
+                        @NotNull Logger logger, @NotNull Consumer<List<BlockProtection>> scan, @NotNull Runnable giveUp) {
+        if (failure != null) {
+            logger.log(Level.SEVERE, "Bolt's locks could not be read for a scan of " + regionId + ".", failure);
+            giveUp.run();
+            return;
+        }
+        try {
+            scan.accept(locks);
+        } catch (RuntimeException ex) {
+            // start() has returned, so the scan service no longer hears of this by itself.
+            logger.log(Level.SEVERE, "The scan of " + regionId + " could not go on.", ex);
+            giveUp.run();
+        }
+    }
+
+    /** Main thread, with the locks inside the region's bounding box. */
+    private void scan(@NotNull World world, @NotNull WorldGuardService worldGuardService,
+                      @NotNull List<BlockProtection> protections) {
+        if (protections.isEmpty()) {
             callback.accept(new ArrayList<>());
             return;
         }
 
         List<BlockProtection> blockProtections = new ArrayList<>();
-        for (Protection protection : protections) {
+        for (BlockProtection bp : protections) {
             // Bolt was asked by bounding box; the region's shape decides what is in it.
-            if (protection instanceof BlockProtection bp
-                    && worldGuardService.isInside(regionId, world.getBlockAt(bp.getX(), bp.getY(), bp.getZ()))) {
+            if (worldGuardService.isInside(regionId, world.getBlockAt(bp.getX(), bp.getY(), bp.getZ()))) {
                 blockProtections.add(bp);
             }
         }
@@ -89,8 +124,8 @@ public final class VaultRegionScanner {
             int chunkX = (int) key;
             int chunkZ = (int) (key >> 32);
             loads.add(world.getChunkAtAsync(chunkX, chunkZ).thenAccept(chunk -> {
-                chunk.addPluginChunkTicket(plugin);
-                this.heldChunks.add(chunk);
+                // Counted with the captures' holds: a chunk has one ticket, whoever asks for it.
+                this.heldChunks.add(plugin.captureService().holdChunk(chunk));
             }));
         }
         CompletableFuture.allOf(loads.toArray(new CompletableFuture[0])).whenComplete((done, failure) -> {
@@ -169,9 +204,7 @@ public final class VaultRegionScanner {
         /** Ends the scan: stops the task, lets the chunks go, and answers exactly once. */
         private void finish(@Nullable List<ScanResult> answer) {
             this.cancel();
-            for (Chunk chunk : heldChunks) {
-                chunk.removePluginChunkTicket(plugin);
-            }
+            heldChunks.forEach(Runnable::run);
             heldChunks.clear();
             callback.accept(answer);
         }

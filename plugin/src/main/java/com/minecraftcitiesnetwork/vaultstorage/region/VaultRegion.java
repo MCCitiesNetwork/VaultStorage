@@ -20,7 +20,7 @@ public interface VaultRegion {
     /** @return list of owner UUIDs (may be empty, never null) */
     @NotNull List<UUID> owners();
 
-    /** @return axis-aligned bounding box of the region (never null) */
+    /** @return the box around the region's blocks, ending one past its highest block on each axis */
     @NotNull BoundingBox boundingBox();
 
 

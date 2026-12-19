@@ -117,9 +117,6 @@ public final class WorldGuardServiceImp implements WorldGuardService {
         BlockVector3 min = region.getMinimumPoint();
         BlockVector3 max = region.getMaximumPoint();
 
-        return new BoundingBox(
-                min.x(), min.y(), min.z(),
-                max.x(), max.y(), max.z()
-        );
+        return RegionGeometry.aroundBlocks(min.x(), min.y(), min.z(), max.x(), max.y(), max.z());
     }
 }

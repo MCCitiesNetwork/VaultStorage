@@ -1,7 +1,7 @@
 import { expect, sleep, test, type PlayerWrapper, type ServerWrapper } from '@plugwright/runner';
 import { pluginFile, withFile } from './files.js';
 import { operators } from './players.js';
-import { buy, plotForSale, SWEEP_HAS_RUN, vaultsOf } from './realty.js';
+import { around, buy, defineRegion, freehold, plotForSale, scene, SWEEP_HAS_RUN, vaultsOf } from './realty.js';
 import { requireChestShop, shop } from './shops.js';
 import { captureMode, clickEntity, entityIdAt, lock, lockedChest, vaultItemCount } from './vaults.js';
 import { expectBlock, expectBlockState, FLOOR, rightClick, standAt } from './world.js';
@@ -258,4 +258,25 @@ test('with notify-occupant off, the sweep runs and the new occupant is told noth
             await server.execute('vault reload');
             await sleep(1000);
         }
+    });
+
+test('a sweep vaults the chests on a region\'s highest rows, and leaves one a block past them',
+    { requires: { consoleOutput: 'full' } }, async ({ player, createPlayer, server }) => {
+        const [owner, buyer] = await Promise.all([createPlayer(), createPlayer()]);
+        const { x, z, region } = await scene(server, player, owner, buyer);
+        await standAt(server, owner, x + 4, z + 3);
+        // All on the region's highest y row; each on its highest x or z row too, but the last.
+        await lockedChest(server, owner, x + 5, z + 2);
+        await lockedChest(server, owner, x + 3, z + 5);
+        await lockedChest(server, owner, x + 6, z + 3);
+        await defineRegion(player, region, { ...around(x, z), maxY: FLOOR });
+        await freehold(player, region, owner);
+
+        await buy(server, buyer, region);
+
+        await expect(buyer).toHaveReceivedMessage('cleared into their vault storage');
+        await vaultsOf(owner, 2);
+        await expectBlock(server, x + 5, FLOOR, z + 2, 'air', 'highest-x-swept');
+        await expectBlock(server, x + 3, FLOOR, z + 5, 'air', 'highest-z-swept');
+        await expectBlock(server, x + 6, FLOOR, z + 3, 'chest', 'past-the-edge-left');
     });

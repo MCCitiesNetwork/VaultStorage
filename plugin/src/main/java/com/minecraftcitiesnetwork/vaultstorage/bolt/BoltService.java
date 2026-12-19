@@ -7,12 +7,14 @@ import org.bukkit.block.Block;
 import org.bukkit.entity.Entity;
 import org.bukkit.util.BoundingBox;
 import org.jetbrains.annotations.NotNull;
+import org.popcraft.bolt.protection.BlockProtection;
 import org.popcraft.bolt.protection.EntityProtection;
 import org.popcraft.bolt.protection.Protection;
 
-import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 public interface BoltService {
 
@@ -34,6 +36,10 @@ public interface BoltService {
 
 
 
+    /**
+     * The locked entities that are loaded and wholly inside the box, each with its own lock.
+     * Main thread. An entity in a chunk that is not loaded is not among them.
+     */
     @NotNull Map<EntityProtection, Entity> getProtectedEntities(@NotNull World world, @NotNull BoundingBox boundingBox);
 
     /**
@@ -46,6 +52,10 @@ public interface BoltService {
 
     void removeProtection(@NotNull Protection protection);
 
-    @NotNull Collection<Protection> getProtections(@NotNull BoundingBox boundingBox, @NotNull World world);
+    /**
+     * The block locks inside the box, answered on the main thread. Call on the main thread.
+     * Every lock on the server is read to find them, on a worker and never on the caller's thread.
+     */
+    @NotNull CompletableFuture<List<BlockProtection>> blockProtectionsIn(@NotNull World world, @NotNull BoundingBox boundingBox);
 
 }

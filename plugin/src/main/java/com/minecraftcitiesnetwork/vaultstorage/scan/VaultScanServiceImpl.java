@@ -75,6 +75,7 @@ public final class VaultScanServiceImpl implements VaultScanService {
             // Everyone waiting is answered and the scan stops counting as in progress; otherwise
             // every later scan of this region would wait behind one that never ran.
             plugin.getLogger().log(Level.SEVERE, "The scan of " + regionId + " could not start.", ex);
+            VaultRegionScanner.tellFailed(plugin, player);
             answer(key, null);
         }
     }

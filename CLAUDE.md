@@ -18,6 +18,11 @@ changes hands, and lets the owner place them back.
 Java 25, Paper 26.3, Gradle 9.8.2. Every version lives in `gradle/libs.versions.toml`; the
 project version lives in `gradle.properties`.
 
+Every `test` run also writes a JaCoCo coverage report to
+`<project>/build/reports/jacoco/test/html/index.html`. It reports and never fails the build. It
+counts the JUnit tests only, not the live specs, and counts a project's own classes only: a host
+class that a module's test runs shows as uncovered in the host's report.
+
 ## Projects
 
 | Project | Jar | What it is |
@@ -48,7 +53,7 @@ Under `com.minecraftcitiesnetwork.vaultstorage`, grouped by feature:
 | `vault` | vault types, the vault inventory, item serialization, events |
 | `scan` | region scan service and scanner |
 | `region` | WorldGuard service and region types |
-| `bolt` | Bolt service |
+| `bolt` | Bolt service, `RegionLocks` (the block locks in a box, read off the main thread) |
 | `names` | `NameSource`, the Paper source, `Names` (the lookup host code calls; remembers names), `UniqueIdentifierResolver` |
 | `menu` | dialog menus, `AutoDialog`, `MenuView` and `MenuRenderer` (a menu described apart from how it is drawn), `ConfirmMenu`, `RegionScans` (starting a scan: who may, the cooldown), `Paging`, `VaultLabel` |
 | `command` | `VaultCommand` (the Brigadier tree), its sealed outcomes, `VaultActionArgument` |
@@ -324,11 +329,11 @@ file for its area; a bug found by hand gets a test before its fix.
 | `vault-inventory`, `inventory-edges` | view, edit and copy; putting items in; emptying; an editor who disconnects; delete and transfer while a vault is open |
 | `vault-list`, `menus` | paging; list lines; search by name, owner id and vault id; Back from every screen; the page after a delete; page size on reload; a settings file that does not parse |
 | `admin` | delete with its confirmation, transfer, open by id |
-| `scan`, `scan-edges` | who may scan what; only what the player may vault is listed; the capture permission on a result; the cooldown; region search; overlapping regions at "Here"; paging; filters; teleport; a stale list |
+| `scan`, `scan-edges` | who may scan what; only what the player may vault is listed; the capture permission on a result; the cooldown; region search; overlapping regions at "Here"; paging; filters; teleport; a stale list; a region's lowest and highest rows and the block past them |
 | `policy`, `rules` | members, owners, outsiders and the override; a player's own container; overlapping, touching, stacked and nested regions; WorldGuard parents; signs; an empty frame; an offline heir; GriefPrevention trust |
 | `shapes` | an L-shaped region in capture, scan, "Here" and the sweep: its bounding box does not count |
 | `chestshop` | a shop captured by its sign; an empty shop; a shop nobody locked |
-| `sweep`, `sweep-edges` | a sale, a transfer, a rental and a replaced tenant through Realty; shops; stacked and overlapping regions; an offline occupant; a buyer who leaves; unloaded chunks; several owners; frames; empty and double chests; the module off, reworded and silent |
+| `sweep`, `sweep-edges` | a sale, a transfer, a rental and a replaced tenant through Realty; shops; stacked and overlapping regions; a region's highest rows; an offline occupant; a buyer who leaves; unloaded chunks; several owners; frames; empty and double chests; the module off, reworded and silent |
 | `notifications` | an online owner told at once, an offline one on return, a displaced occupant told once with a count, all through PlayerNotifications |
 | `outage` | the database down during a placement, a list, an open, an edit being closed and a delete; nothing lost, nothing stuck in use afterwards |
 | `actionbar` | what capture and placement mode say about the block looked at, and why not |
@@ -348,6 +353,8 @@ Not covered live, and why:
   Geyser and join from a Bedrock client: `./gradlew :plugin:plugwrightRunServerLocal -PwithGeyser`.
 - **A sale by auction or by an accepted offer.** Both need Realty's payment scheduler to finish
   the sale. `RealtyOccupantChangeListenerTest` checks the two events are listened for.
+- **A failed read of Bolt's locks.** No spec can make the read fail. `VaultRegionScannerTest`
+  and `SweepEndTest` check what a scan and a sweep do with the failure, not the path to it.
 - **An inventory open cancelled by another plugin.** No plugin on the test server cancels one.
 - **An edit open when the server stops.** The runner disconnects its bots before it stops the
   server, and a disconnect saves the edit by the ordinary path.
@@ -381,7 +388,14 @@ config and reloading), `database.ts`, `dialogs.ts`.
 - **A region counts by its real shape.** Ask `WorldGuardService.getRegionsAt` or `isInside`;
   `getRegionsIn` builds every region and is for listing them. A bounding box is used only to
   ask Bolt for candidates and to decide "nested inside" (`RegionGeometry.nestedInside`: inside
-  and not the same box, so two regions with equal bounds are nested in neither).
+  and not the same box, so two regions with equal bounds are nested in neither). The box is made
+  by `RegionGeometry.aroundBlocks` and ends one past the region's highest block, because
+  `BoundingBox.contains` leaves the far side out.
+- **Bolt is never asked for the locks in a box on the main thread.** `BoltAPI.findProtections`
+  reads every lock on the server, which froze production for 300 ms a sweep. Block locks come
+  from `BoltService.blockProtectionsIn`: read on the database pool, answered on the main thread
+  (`RegionLocks`). Locked entities come from `getProtectedEntities`, which asks Bolt about each
+  loaded entity in the box. One block or entity is a single lookup (`getOwner`) and is fine anywhere.
 - **Turning regions into the rule's input is `CaptureRegions.at`.** `CaptureRegionsTest` covers
   regions that overlap, touch, nest and lie above one another.
 - **Only the override removes what is attached to a container that cannot be vaulted**
@@ -400,7 +414,8 @@ config and reloading), `database.ts`, `dialogs.ts`.
   item frame or painting goes into the owner's oldest vault with room (`inVaultWithRoom`). Each
   store knows how to take back what it stored.
 - **A chunk is held with `ChunkHolds` from store to remove** when nothing else keeps it loaded.
-  It counts holders: a plugin chunk ticket is one per chunk.
+  It counts holders: a plugin chunk ticket is one per chunk. A scan holds its chunks the same way
+  (`VaultCaptureService.holdChunk`), and nothing else adds or removes a ticket.
 - **What a capture does with a block is `DoubleChestRule.decide`**: unprotect it, refuse because
   the other half must go first, or capture. It names no Bukkit type and has its own test.
 - **Nothing removes a container or a hanging entity except `CapturePipeline`**, through its

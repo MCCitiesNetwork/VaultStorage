@@ -12,6 +12,7 @@ import com.minecraftcitiesnetwork.vaultstorage.capture.ContainerBlocks;
 import java.time.Instant;
 import java.util.concurrent.CompletableFuture;
 import java.util.logging.Level;
+import java.util.logging.Logger;
 import com.minecraftcitiesnetwork.vaultstorage.capture.VaultCaptureService;
 
 import com.minecraftcitiesnetwork.vaultstorage.VaultStoragePlugin;
@@ -31,6 +32,7 @@ import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.util.BoundingBox;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -180,28 +182,36 @@ public final class AutoVaultService {
                 (x, y, z) -> wgs.getRegionsAt(world.getBlockAt(x, y, z)));
         Sweep sweep = new Sweep();
 
-        List<DisplacedContainer> displaced = OfflineRegionScanner.scan(plugin.bolt(), key.worldId(), region.boundingBox(), filter);
-        CompletableFuture<Void> blocksDispatched = displaced == null || displaced.isEmpty()
-                ? CompletableFuture.completedFuture(null)
-                : vaultBlocks(key.worldId(), displaced, initiator, sweep);
-        CompletableFuture<Void> hangingsDispatched =
-                this.settings.get().includeHangings()
-                        ? vaultHangings(key.worldId(), region.boundingBox(), filter, sweep)
-                        : CompletableFuture.completedFuture(null);
-
-        CompletableFuture<Void> unlockedDispatched =
-                vaultUnlocked(world, region.boundingBox(), filter, initiator, sweep);
+        // Bolt reads every lock on the server to find the region's, off the main thread. They
+        // are answered here, where the filter may ask WorldGuard. The three passes start
+        // together once they are known, the Bolt pass first: the third leaves a locked
+        // container to it.
+        CompletableFuture<Void> passesDispatched = plugin.bolt().blockProtectionsIn(world, region.boundingBox())
+                .thenCompose(locks -> {
+                    if (!plugin.isEnabled()) {
+                        // Stopped during the read. Never done, so the sweep stays stored and
+                        // runs again after a restart, and the stop waits for none of its reads.
+                        return new CompletableFuture<Void>();
+                    }
+                    List<DisplacedContainer> displaced = OfflineRegionScanner.displaced(
+                            locks, world.getMinHeight(), world.getMaxHeight(), filter);
+                    CompletableFuture<Void> blocksDispatched = displaced.isEmpty()
+                            ? CompletableFuture.completedFuture(null)
+                            : vaultBlocks(key.worldId(), displaced, initiator, sweep);
+                    CompletableFuture<Void> hangingsDispatched =
+                            this.settings.get().includeHangings()
+                                    ? vaultHangings(key.worldId(), region.boundingBox(), filter, sweep)
+                                    : CompletableFuture.completedFuture(null);
+                    CompletableFuture<Void> unlockedDispatched =
+                            vaultUnlocked(world, region.boundingBox(), filter, initiator, sweep);
+                    return CompletableFuture.allOf(blocksDispatched, hangingsDispatched, unlockedDispatched);
+                });
 
         // Every capture has been started once the passes have visited their chunks; the sweep is
         // over when the last of them has finished.
-        CompletableFuture.allOf(blocksDispatched, hangingsDispatched, unlockedDispatched)
+        passesDispatched
                 .thenCompose(dispatched -> sweep.allWork())
-                .whenCompleteAsync((done, failure) -> {
-                    if (failure != null) {
-                        // Left stored: a sweep cut short, by a stop for one, runs again after a restart.
-                        plugin.getLogger().log(Level.SEVERE, "The auto-vault sweep of " + key.regionId()
-                                + " failed. It will run again after a restart.", failure);
-                    }
+                .whenCompleteAsync((done, failure) -> sweepEnded(failure, key.regionId(), plugin.getLogger(), () -> {
                     // One message per previous owner, however many of their containers were vaulted.
                     sweep.vaultedPerOwner().forEach((owner, count) ->
                             plugin.ownerNotifications().sweepVaulted(owner, initiator, count, key.regionId()));
@@ -209,10 +219,24 @@ public final class AutoVaultService {
                     if (!sweep.vaultedPerOwner().isEmpty() && occupant != null && this.settings.get().notifyOccupant()) {
                         occupant.sendMessage(this.messages.messageFor(RealtyMessages.OCCUPANT_NOTIFIED));
                     }
-                    if (failure == null) {
-                        forget(stored);
-                    }
-                }, plugin.mainThread());
+                }, () -> forget(stored)), plugin.mainThread());
+    }
+
+    /**
+     * Ends a sweep. What was vaulted is told however it ended; the stored sweep is removed only
+     * when nothing failed, a failed read of Bolt's locks included.
+     */
+    static void sweepEnded(@Nullable Throwable failure, @NotNull String regionId, @NotNull Logger logger,
+                           @NotNull Runnable tell, @NotNull Runnable forget) {
+        if (failure != null) {
+            // Left stored: a sweep cut short, by a stop for one, runs again after a restart.
+            logger.log(Level.SEVERE, "The auto-vault sweep of " + regionId
+                    + " failed. It will run again after a restart.", failure);
+        }
+        tell.run();
+        if (failure == null) {
+            forget.run();
+        }
     }
 
     /** Removes the stored sweep: it has run, or has nothing left to do. */
@@ -319,13 +343,13 @@ public final class AutoVaultService {
                 });
     }
 
-    /** Every chunk a region's bounds touch, as {x, z}. */
-    private static @NotNull List<int[]> chunksOf(@NotNull BoundingBox box) {
+    /** Every chunk a region's bounds touch, as {x, z}. The box ends one past the region's last block. */
+    static @NotNull List<int[]> chunksOf(@NotNull BoundingBox box) {
         List<int[]> chunks = new ArrayList<>();
         int minChunkX = (int) Math.floor(box.getMinX()) >> 4;
         int minChunkZ = (int) Math.floor(box.getMinZ()) >> 4;
-        int maxChunkX = (int) Math.floor(box.getMaxX()) >> 4;
-        int maxChunkZ = (int) Math.floor(box.getMaxZ()) >> 4;
+        int maxChunkX = ((int) Math.ceil(box.getMaxX()) - 1) >> 4;
+        int maxChunkZ = ((int) Math.ceil(box.getMaxZ()) - 1) >> 4;
         for (int cx = minChunkX; cx <= maxChunkX; cx++) {
             for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
                 chunks.add(new int[]{cx, cz});
@@ -353,7 +377,10 @@ public final class AutoVaultService {
         List<MarkedContainer> marked = new ArrayList<>();
         CompletableFuture<Void> reads = CompletableFuture.completedFuture(null);
         for (int[] chunk : chunksOf(box)) {
-            reads = reads.thenCompose(previous -> owners.ownedIn(worldName, chunk[0], chunk[1]))
+            reads = reads.thenCompose(previous -> plugin.isEnabled()
+                            ? owners.ownedIn(worldName, chunk[0], chunk[1])
+                            // Stopping: no further read, and never done, as in forEachChunkPaced.
+                            : new CompletableFuture<List<MarkedContainer>>())
                     // Each read ends before the next begins, so the list is never added to by two.
                     .thenAccept(marked::addAll);
         }

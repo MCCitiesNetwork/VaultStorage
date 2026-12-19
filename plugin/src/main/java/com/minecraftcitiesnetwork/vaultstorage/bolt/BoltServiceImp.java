@@ -12,11 +12,13 @@ import org.popcraft.bolt.protection.BlockProtection;
 import org.popcraft.bolt.protection.EntityProtection;
 import org.popcraft.bolt.protection.Protection;
 
-import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 
 /**
  * Service implementation that integrates with Bolt to query and manage block protections.
@@ -25,19 +27,23 @@ import java.util.UUID;
 public final class BoltServiceImp implements BoltService {
 
     private final BoltAPI api;
+    private final RegionLocks regionLocks;
 
     /**
      * Constructs a new BoltService implementation that integrates with the Bolt plugin.
      *
-     * @param server where Bolt registers its API
+     * @param server     where Bolt registers its API
+     * @param worker     where every lock is read to find those in a region
+     * @param mainThread where those found are answered
      * @throws IllegalStateException if the BoltAPI is not found or not registered
      */
-    public BoltServiceImp(@NotNull Server server) {
+    public BoltServiceImp(@NotNull Server server, @NotNull Executor worker, @NotNull Executor mainThread) {
         BoltAPI loaded = server.getServicesManager().load(BoltAPI.class);
         if (loaded == null) {
             throw new IllegalStateException("BoltAPI service not found. Ensure the Bolt plugin is installed and registered.");
         }
         this.api = loaded;
+        this.regionLocks = new RegionLocks(loaded::loadProtections, worker, mainThread);
     }
 
 
@@ -77,22 +83,19 @@ public final class BoltServiceImp implements BoltService {
         Objects.requireNonNull(world, "world");
         Objects.requireNonNull(boundingBox, "boundingBox");
 
-        Collection<Protection> protections = api.findProtections(world, boundingBox);
+        // Asked of the entities in the box, each a single lookup. Bolt's own search by box reads
+        // every lock on the server. Like it, this sees loaded entities only and loads no chunk.
         Map<EntityProtection, Entity> protectedEntities = new HashMap<>();
-
-        for (Protection protection : protections) {
-            if (protection instanceof EntityProtection entityProtection) {
-
-
-                UUID entityUUID = entityProtection.getId();
-
-                Entity entity = world.getEntity(entityUUID);
-                if (entity != null) {
-                    protectedEntities.put(entityProtection, entity);
-                }
+        for (Entity entity : world.getNearbyEntities(boundingBox)) {
+            if (!boundingBox.contains(entity.getBoundingBox())) {
+                continue;
+            }
+            // The entity's own lock, not one it would be matched to.
+            EntityProtection protection = api.loadProtection(entity);
+            if (protection != null) {
+                protectedEntities.put(protection, entity);
             }
         }
-
         return protectedEntities;
     }
 
@@ -132,7 +135,7 @@ public final class BoltServiceImp implements BoltService {
     }
 
     @Override
-    public @NotNull Collection<Protection> getProtections(@NotNull BoundingBox boundingBox, @NotNull World world) {
-        return api.findProtections(world, boundingBox);
+    public @NotNull CompletableFuture<List<BlockProtection>> blockProtectionsIn(@NotNull World world, @NotNull BoundingBox boundingBox) {
+        return this.regionLocks.in(world.getName(), boundingBox);
     }
 }

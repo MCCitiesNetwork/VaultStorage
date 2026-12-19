@@ -24,6 +24,8 @@ dependencies {
     compileOnly(libs.worldguard)
     // compileOnly is on neither test classpath; tests name Paper's profile type.
     testImplementation(libs.paper.api)
+    // RegionLocksTest builds Bolt's protections.
+    testImplementation(libs.bolt.common)
     // Database tests run against the real engine and need a running Docker daemon.
     testImplementation(libs.testcontainers.mariadb)
     testImplementation(libs.testcontainers.junit.jupiter)

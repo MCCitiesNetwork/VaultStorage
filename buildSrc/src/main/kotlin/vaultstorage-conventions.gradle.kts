@@ -4,6 +4,7 @@ import net.ltgt.gradle.errorprone.errorprone
 plugins {
     java
     checkstyle
+    jacoco
     id("net.ltgt.errorprone")
 }
 
@@ -54,9 +55,20 @@ checkstyle {
     configDirectory.set(rootProject.layout.projectDirectory.dir("config/checkstyle"))
 }
 
+jacoco {
+    toolVersion = libs.findVersion("jacoco").get().requiredVersion
+}
+
 tasks {
+    withType<JacocoReport>().configureEach {
+        reports.xml.required.set(true)
+    }
+
     test {
         useJUnitPlatform()
+        // Every test run leaves a coverage report in build/reports/jacoco. It only reports: no
+        // threshold fails the build, because most server-bound code is covered by the live specs.
+        finalizedBy("jacocoTestReport")
         // A Gradle test JVM inherits no shell environment, so Testcontainers needs the socket named.
         val dockerSocket = listOf(
             File(System.getProperty("user.home"), ".docker/run/docker.sock"),

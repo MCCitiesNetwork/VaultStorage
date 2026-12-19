@@ -26,14 +26,21 @@ final class ChunkHolds {
 
     /** Holds the chunk. Run what comes back, once and on the main thread, to let it go. */
     @NotNull Runnable hold(@NotNull Chunk chunk) {
-        Key key = new Key(chunk.getWorld().getUID(), chunk.getChunkKey());
+        return hold(chunk.getWorld().getUID(), chunk.getChunkKey(),
+                () -> chunk.addPluginChunkTicket(this.plugin),
+                () -> chunk.removePluginChunkTicket(this.plugin));
+    }
+
+    /** The count alone: {@code take} runs for a chunk's first holder, {@code drop} after its last. */
+    @NotNull Runnable hold(@NotNull UUID world, long chunk, @NotNull Runnable take, @NotNull Runnable drop) {
+        Key key = new Key(world, chunk);
         if (this.holds.merge(key, 1, Integer::sum) == 1) {
-            chunk.addPluginChunkTicket(this.plugin);
+            take.run();
         }
         return () -> {
             if (this.holds.merge(key, -1, Integer::sum) <= 0) {
                 this.holds.remove(key);
-                chunk.removePluginChunkTicket(this.plugin);
+                drop.run();
             }
         };
     }

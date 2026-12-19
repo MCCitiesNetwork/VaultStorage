@@ -73,7 +73,7 @@ test('restart: a vault stored before the server stopped still holds its items in
         editor.chat('/vault');
         (await dialogTitled(dialogs, 'Vault Storage')).click('Browse Vaults');
         const list = await dialogTitled(dialogs, 'Browse Vaults');
-        list.click(list.buttons.find((button) => button.label.includes('2 items'))!.label);
+        list.click(list.buttons.find((button) => button.tooltip.includes('2 items'))!.label);
         (await dialogTitled(dialogs, 'Vault Action')).click('Open Inventory', { ACTION: 'view' });
         const window = await openWindow(editor);
         expect(window.slots[0]?.name).toBe('diamond');
