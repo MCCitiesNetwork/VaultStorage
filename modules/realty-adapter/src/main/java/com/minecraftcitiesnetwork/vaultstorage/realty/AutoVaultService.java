@@ -180,21 +180,29 @@ public final class AutoVaultService {
                 (x, y, z) -> wgs.getRegionsAt(world.getBlockAt(x, y, z)));
         Sweep sweep = new Sweep();
 
-        List<DisplacedContainer> displaced = OfflineRegionScanner.scan(plugin.bolt(), key.worldId(), region.boundingBox(), filter);
-        CompletableFuture<Void> blocksDispatched = displaced == null || displaced.isEmpty()
-                ? CompletableFuture.completedFuture(null)
-                : vaultBlocks(key.worldId(), displaced, initiator, sweep);
-        CompletableFuture<Void> hangingsDispatched =
-                this.settings.get().includeHangings()
-                        ? vaultHangings(key.worldId(), region.boundingBox(), filter, sweep)
-                        : CompletableFuture.completedFuture(null);
-
-        CompletableFuture<Void> unlockedDispatched =
-                vaultUnlocked(world, region.boundingBox(), filter, initiator, sweep);
+        // Bolt reads every lock on the server to find the region's, off the main thread. They
+        // are answered here, where the filter may ask WorldGuard. The three passes start
+        // together once they are known, the Bolt pass first: the third leaves a locked
+        // container to it.
+        CompletableFuture<Void> passesDispatched = plugin.bolt().blockProtectionsIn(world, region.boundingBox())
+                .thenCompose(locks -> {
+                    List<DisplacedContainer> displaced = OfflineRegionScanner.displaced(
+                            locks, world.getMinHeight(), world.getMaxHeight(), filter);
+                    CompletableFuture<Void> blocksDispatched = displaced.isEmpty()
+                            ? CompletableFuture.completedFuture(null)
+                            : vaultBlocks(key.worldId(), displaced, initiator, sweep);
+                    CompletableFuture<Void> hangingsDispatched =
+                            this.settings.get().includeHangings()
+                                    ? vaultHangings(key.worldId(), region.boundingBox(), filter, sweep)
+                                    : CompletableFuture.completedFuture(null);
+                    CompletableFuture<Void> unlockedDispatched =
+                            vaultUnlocked(world, region.boundingBox(), filter, initiator, sweep);
+                    return CompletableFuture.allOf(blocksDispatched, hangingsDispatched, unlockedDispatched);
+                });
 
         // Every capture has been started once the passes have visited their chunks; the sweep is
         // over when the last of them has finished.
-        CompletableFuture.allOf(blocksDispatched, hangingsDispatched, unlockedDispatched)
+        passesDispatched
                 .thenCompose(dispatched -> sweep.allWork())
                 .whenCompleteAsync((done, failure) -> {
                     if (failure != null) {

@@ -21,6 +21,8 @@ dependencies {
     testImplementation(libs.configurate.yaml)
     // SweepFilterTest builds regions, whose bounds are a Bukkit type.
     testImplementation(libs.paper.api)
+    // OfflineRegionScannerTest builds Bolt's protections.
+    testImplementation(libs.bolt.common)
     // Database tests run against the real engine and need a running Docker daemon.
     testImplementation(libs.mybatis)
     testImplementation(libs.plugin.infrastructure)

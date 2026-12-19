@@ -20,10 +20,8 @@ import org.bukkit.entity.Player;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.util.BoundingBox;
 import org.popcraft.bolt.protection.BlockProtection;
-import org.popcraft.bolt.protection.Protection;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -63,17 +61,36 @@ public final class VaultRegionScanner {
 
         BoundingBox boundingBox = region.boundingBox();
 
-        Collection<Protection> protections = boltService.getProtections(boundingBox, world);
-        if (protections == null || protections.isEmpty()) {
+        // Bolt reads every lock on the server to find these, off the main thread.
+        boltService.blockProtectionsIn(world, boundingBox).whenComplete((protections, failure) -> {
+            if (failure != null) {
+                plugin.getLogger().log(Level.SEVERE, "Bolt's locks could not be read for a scan of " + regionId + ".", failure);
+                // Still answer: the scan service is waiting to clear its record of this scan.
+                callback.accept(null);
+                return;
+            }
+            try {
+                scan(world, worldGuardService, protections);
+            } catch (RuntimeException ex) {
+                // start() has returned, so the scan service no longer hears of this by itself.
+                plugin.getLogger().log(Level.SEVERE, "The scan of " + regionId + " could not go on.", ex);
+                callback.accept(null);
+            }
+        });
+    }
+
+    /** Main thread, with the locks inside the region's bounding box. */
+    private void scan(@NotNull World world, @NotNull WorldGuardService worldGuardService,
+                      @NotNull List<BlockProtection> protections) {
+        if (protections.isEmpty()) {
             callback.accept(new ArrayList<>());
             return;
         }
 
         List<BlockProtection> blockProtections = new ArrayList<>();
-        for (Protection protection : protections) {
+        for (BlockProtection bp : protections) {
             // Bolt was asked by bounding box; the region's shape decides what is in it.
-            if (protection instanceof BlockProtection bp
-                    && worldGuardService.isInside(regionId, world.getBlockAt(bp.getX(), bp.getY(), bp.getZ()))) {
+            if (worldGuardService.isInside(regionId, world.getBlockAt(bp.getX(), bp.getY(), bp.getZ()))) {
                 blockProtections.add(bp);
             }
         }

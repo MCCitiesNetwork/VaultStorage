@@ -48,7 +48,7 @@ Under `com.minecraftcitiesnetwork.vaultstorage`, grouped by feature:
 | `vault` | vault types, the vault inventory, item serialization, events |
 | `scan` | region scan service and scanner |
 | `region` | WorldGuard service and region types |
-| `bolt` | Bolt service |
+| `bolt` | Bolt service, `RegionLocks` (the block locks in a box, read off the main thread) |
 | `names` | `NameSource`, the Paper source, `Names` (the lookup host code calls; remembers names), `UniqueIdentifierResolver` |
 | `menu` | dialog menus, `AutoDialog`, `MenuView` and `MenuRenderer` (a menu described apart from how it is drawn), `ConfirmMenu`, `RegionScans` (starting a scan: who may, the cooldown), `Paging`, `VaultLabel` |
 | `command` | `VaultCommand` (the Brigadier tree), its sealed outcomes, `VaultActionArgument` |
@@ -382,6 +382,11 @@ config and reloading), `database.ts`, `dialogs.ts`.
   `getRegionsIn` builds every region and is for listing them. A bounding box is used only to
   ask Bolt for candidates and to decide "nested inside" (`RegionGeometry.nestedInside`: inside
   and not the same box, so two regions with equal bounds are nested in neither).
+- **Bolt is never asked for the locks in a box on the main thread.** `BoltAPI.findProtections`
+  reads every lock on the server, which froze production for 300 ms a sweep. Block locks come
+  from `BoltService.blockProtectionsIn`: read on the database pool, answered on the main thread
+  (`RegionLocks`). Locked entities come from `getProtectedEntities`, which asks Bolt about each
+  loaded entity in the box. One block or entity is a single lookup (`getOwner`) and is fine anywhere.
 - **Turning regions into the rule's input is `CaptureRegions.at`.** `CaptureRegionsTest` covers
   regions that overlap, touch, nest and lie above one another.
 - **Only the override removes what is attached to a container that cannot be vaulted**

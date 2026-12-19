@@ -205,7 +205,7 @@ public final class VaultStoragePlugin extends JavaPlugin {
         // Integration services
         this.worldGuardService = new WorldGuardServiceImp();
         this.integrations.addPlacementGrant(new WorldGuardPlacementGrant(this.worldGuardService));
-        this.boltService = new BoltServiceImp(getServer());
+        this.boltService = new BoltServiceImp(getServer(), databaseExecutor(), mainThread());
 
 
 
