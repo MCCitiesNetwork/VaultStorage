@@ -54,13 +54,15 @@ public final class CaptureSession implements Listener {
     public void onInteract(@NotNull PlayerInteractEvent event) {
         if (!event.getPlayer().getUniqueId().equals(actor.getUniqueId())) return;
 
-        // Ignore off-hand events to prevent duplicate processing
-        if (event.getHand() == EquipmentSlot.OFF_HAND) return;
-
         // Verify session is still in CAPTURE mode (may have been changed externally)
         if (session.mode() != Mode.CAPTURE) return;
 
         Action action = event.getAction();
+        if (event.getHand() == EquipmentSlot.OFF_HAND) {
+            // The same click a second time. Refused, or what is in that hand would be put down.
+            if (action == Action.RIGHT_CLICK_BLOCK) event.setCancelled(true);
+            return;
+        }
 
         if (action == Action.LEFT_CLICK_AIR || action == Action.LEFT_CLICK_BLOCK) {
             // Prevent cancellation during cooldown (protects against phantom events after capture)
@@ -80,12 +82,12 @@ public final class CaptureSession implements Listener {
         if (action != Action.RIGHT_CLICK_BLOCK) return;
         event.setCancelled(true);
         Block block = event.getClickedBlock();
+        // Set cooldown to prevent phantom left-click events from canceling capture (~2 ticks / 100ms),
+        // after a click that is ignored too.
+        cancelCooldownUntil = System.currentTimeMillis() + CANCEL_COOLDOWN_MILLIS;
         if (block == null) return;
         if (busy) return;
         busy = true;
-
-        // Set cooldown to prevent phantom left-click events from canceling capture (~2 ticks / 100ms)
-        cancelCooldownUntil = System.currentTimeMillis() + CANCEL_COOLDOWN_MILLIS;
 
         Block captureBlock = containerFor(block);
         if (captureBlock == null) {

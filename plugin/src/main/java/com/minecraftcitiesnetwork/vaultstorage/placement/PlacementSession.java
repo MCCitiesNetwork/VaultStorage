@@ -29,12 +29,13 @@ import org.jetbrains.annotations.Nullable;
  */
 public final class PlacementSession implements Listener {
 
-    /** A left-click this soon after a placement is another plugin's echo of the right-click, not a stop. */
+    /** A left-click this soon after a right-click is another plugin's echo of the right-click, not a stop. */
     private static final long CANCEL_COOLDOWN_MILLIS = 100L;
 
     private final @NotNull VaultStoragePlugin plugin;
     private final @NotNull Player actor;
     private final VaultSessionManager.@NotNull Session session;
+    private final @NotNull UUID owner;
     private final @NotNull PlacementQueue queue;
 
     // Only the main thread touches the fields below.
@@ -47,10 +48,12 @@ public final class PlacementSession implements Listener {
     private long cancelCooldownUntil;
 
     private PlacementSession(@NotNull VaultStoragePlugin plugin, @NotNull Player actor,
-                             VaultSessionManager.@NotNull Session session, @NotNull PlacementQueue queue) {
+                             VaultSessionManager.@NotNull Session session, @NotNull UUID owner,
+                             @NotNull PlacementQueue queue) {
         this.plugin = plugin;
         this.actor = actor;
         this.session = session;
+        this.owner = owner;
         this.queue = queue;
     }
 
@@ -67,7 +70,7 @@ public final class PlacementSession implements Listener {
         }
         VaultSessionManager.Session session = plugin.sessionManager().getOrCreate(actor.getUniqueId());
         session.switchTo(Mode.PLACEMENT);
-        PlacementSession placing = new PlacementSession(plugin, actor, session,
+        PlacementSession placing = new PlacementSession(plugin, actor, session, owner,
                 new PlacementQueue(plugin.repository()::page, owner, start));
         session.dynamicListener().setListener(placing);
         session.setActionBarTask(new PlacementActionBar(plugin, actor, placing).start());
@@ -97,11 +100,15 @@ public final class PlacementSession implements Listener {
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
     public void onInteract(@NotNull PlayerInteractEvent event) {
         if (!event.getPlayer().getUniqueId().equals(actor.getUniqueId())) return;
-        // The off hand sends the same click a second time.
-        if (event.getHand() == EquipmentSlot.OFF_HAND) return;
         if (session.mode() != Mode.PLACEMENT) return;
 
         Action action = event.getAction();
+        if (event.getHand() == EquipmentSlot.OFF_HAND) {
+            // The same click a second time. Refused, or what is in that hand would be put down
+            // where the vault is about to go.
+            if (action == Action.RIGHT_CLICK_BLOCK) event.setCancelled(true);
+            return;
+        }
         if (action == Action.LEFT_CLICK_AIR || action == Action.LEFT_CLICK_BLOCK) {
             event.setCancelled(true);
             if (System.currentTimeMillis() >= cancelCooldownUntil) {
@@ -111,6 +118,8 @@ public final class PlacementSession implements Listener {
         }
         if (action != Action.RIGHT_CLICK_BLOCK) return;
         event.setCancelled(true);
+        // For a click that is refused or ignored too: its echo must not end the mode either.
+        cancelCooldownUntil = System.currentTimeMillis() + CANCEL_COOLDOWN_MILLIS;
         Block clicked = event.getClickedBlock();
         VaultSummary vault = ready();
         if (clicked == null || vault == null) return;
@@ -124,9 +133,8 @@ public final class PlacementSession implements Listener {
             case NOT_HERE -> actor.sendMessage(plugin.text().of(MessageKeys.PLACEMENT_NOT_ALLOWED));
             case ALLOWED -> {
                 busy = true;
-                cancelCooldownUntil = System.currentTimeMillis() + CANCEL_COOLDOWN_MILLIS;
                 // The reply comes on the main thread.
-                plugin.placementService().placeFromDatabaseRelativeAsync(vault.uuid(), target,
+                plugin.placementService().placeFromDatabaseRelativeAsync(vault.uuid(), owner, target,
                         result -> placed(result, target));
             }
         }
@@ -141,7 +149,10 @@ public final class PlacementSession implements Listener {
             new PlayerPlaceVaultEvent(actor, target).callEvent();
         }
         if (!active()) {
-            // They stopped the mode while the vault was being placed.
+            // They stopped the mode while the vault was being placed. They still hear if it was not.
+            if (!result.success()) {
+                actor.sendMessage(plugin.text().of(result.messageKey()));
+            }
             return;
         }
         switch (queue.after(result)) {

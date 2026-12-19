@@ -127,7 +127,7 @@ public final class VaultListMenu extends ChildMenuImp {
                 // Back from the vault returns to this page of this search.
                 builder.tooltipButton(label, Component.join(JoinConfiguration.newlines(), details), LABEL_WIDTH,
                         actor -> new VaultActionMenu(actor, parentMenu(),
-                        this.uiContext, entry.vault().uuid(), label, details,
+                        this.uiContext, entry.vault().uuid(), entry.vault().ownerUuid(), label, details,
                         returning -> at(returning, this.query, paging.page()).open()).open());
             }
         }

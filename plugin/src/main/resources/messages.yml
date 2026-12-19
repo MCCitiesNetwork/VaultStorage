@@ -197,7 +197,7 @@ inventory:
   # <owner> <action>
   title: '<white>Owner: </white><gold><owner></gold><gray> - <action></gray>'
   in-use: '<red>Someone else has that vault open. Try again when they have closed it.</red>'
-  not-found: '<red>That vault no longer exists. It has been placed or deleted.</red>'
+  not-found: '<red>That vault no longer exists here. It has been placed, deleted or transferred.</red>'
   open-failed: '<red>The vault could not be opened. Try again in a moment.</red>'
   save-failed: '<red>Your changes to the vault could not be saved. Tell staff what you moved.</red>'
 

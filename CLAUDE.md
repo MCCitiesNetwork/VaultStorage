@@ -319,11 +319,11 @@ file for its area; a bug found by hand gets a test before its fix.
 | --- | --- |
 | `plugin` | the plugin enabling; `/vault` opening and being refused; the admin parent permission |
 | `commands` | every branch of `/vault` from a player and from the console: who may run it, bad ids, unknown names, unknown and forbidden actions |
-| `security` | answers a client could forge: an action the player may not use, a nonsense action, a permission lost after the menu opened |
+| `security` | answers a client could forge: an action the player may not use, a nonsense action, a permission lost after the menu opened; a menu left open while its vault is transferred: open, Start Placement, a search by staff, delete |
 | `capture-place` | a chest and a furnace captured and placed back slot for slot; a capture during a database outage |
-| `capture-edges` | cancelling; empty, unlocked and non-container blocks; nine container types; enchantments, names and nested contents; a full chest; double chest order; paintings and frames; two players or three clicks at once; quitting in capture mode |
+| `capture-edges` | cancelling; empty, unlocked and non-container blocks; nine container types; enchantments, names and nested contents; a full chest; double chest order; paintings and frames; two players or three clicks at once; quitting in capture mode; the off hand |
 | `containers` | one half of a double chest; an item frame |
-| `placement-edges` | a target that is not empty; cancelling; facing and not joining a neighbour; the clicked face; the lock going to the owner; the way back afterwards; empty, unknown-block and overfull vaults; two placers at once; a vault being edited; Place all: list order with no dialog, stopping, a later page, a vault in use, clicks during the database step, a refused spot |
+| `placement-edges` | a target that is not empty; cancelling; facing and not joining a neighbour; the clicked face; the lock going to the owner; the way back afterwards; empty, unknown-block and overfull vaults; two placers at once; a vault being edited; Place all: list order with no dialog, stopping, a later page, a vault in use, clicks during the database step, a refused spot, a transferred vault, a failure after stopping; the off hand; an item that cannot be read |
 | `vault-inventory`, `inventory-edges` | view, edit and copy; putting items in; emptying; an editor who disconnects; delete and transfer while a vault is open |
 | `vault-list`, `menus` | paging; who gets Place all and whose vaults it places; list lines; search by name, owner id and vault id; Back from every screen; the page after a delete; page size on reload; a settings file that does not parse |
 | `admin` | delete with its confirmation, transfer, open by id |
@@ -334,7 +334,7 @@ file for its area; a bug found by hand gets a test before its fix.
 | `sweep`, `sweep-edges` | a sale, a transfer, a rental and a replaced tenant through Realty; shops; stacked and overlapping regions; an offline occupant; a buyer who leaves; unloaded chunks; several owners; frames; empty and double chests; the module off, reworded and silent |
 | `notifications` | an online owner told at once, an offline one on return, a displaced occupant told once with a count, all through PlayerNotifications |
 | `outage` | the database down during a placement, a list, an open, an edit being closed and a delete; nothing lost, nothing stuck in use afterwards |
-| `actionbar` | what capture and placement mode say about the block looked at, and why not; what Place all says about the next vault |
+| `actionbar` | what capture and placement mode say about the block looked at, and why not; what Place all says about the next vault; land that begins above the ground |
 | `reload` | a reworded message; a file that does not parse |
 | `timing` | the world changing while a capture or a placement is in its database step: a chest gaining, losing an item or being broken, an item frame's item swapped, a block put at the target, repeated clicks |
 | `worlds` | a chest vaulted in the nether and placed in the overworld; an overworld region not applying in the nether; a vault from a world the server no longer has |
@@ -444,6 +444,17 @@ config and reloading), `database.ts`, `dialogs.ts`.
   `CaptureSession`, is busy from a click until its work has ended, ignores a left-click within
   100 ms of a right-click, and checks `DynamicListener.runs(this)` before it acts on an answer
   that came back late: the player may have stopped the mode or started another. It reports a
-  placement that worked on the action bar only.
+  placement that worked on the action bar only, and one that failed in chat, stopped or not.
+- **A mode cancels the off hand's half of a right-click too.** The client sends it when the main
+  hand finds nothing to do, and an ignored one puts a torch where the vault is about to go. Start
+  Placement therefore keeps its listener until the placement has answered.
+- **Whatever a menu does to a vault names the owner the player was shown**: place, open and delete.
+  A menu stays on the client while the world moves on, so the owner is compared once the vault is
+  claimed (or read, to view or copy), and a vault transferred since is released and answered as gone
+  (`inventory.not-found`). `/vault open` does the same for a player who may open only their own.
+- **`BukkitPlacementWorld.place` reads every item before it touches the world.** One that cannot
+  be read fails the placement with nothing placed; the vault stays in storage.
+- **A placement's action bar is about the spot a click would use** (`PlacementActionBar.spotLookedAt`),
+  the neighbour on the face looked at, not the block itself.
 - **Where a player may place is `Integrations.mayPlace`.** A module adds a `PlacementGrant`; a
   grant that throws counts as no.

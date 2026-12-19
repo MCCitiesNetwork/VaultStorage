@@ -162,3 +162,7 @@ No config key, permission node, command or table is added.
   ended places the next vault, wherever it lands.
 - **A left-click counts the stored vaults again** before it answers, because a placement may
   have ended a moment earlier.
+- **A review changed four things outside Place all.** `VaultPlacementService` is told whose vault
+  the player was shown and refuses one transferred since. `BukkitPlacementWorld` reads every item
+  before it places the block. Start Placement and capture mode refuse the off hand's half of a
+  right-click. Start Placement's action bar, like this one, is about the spot a click would use.

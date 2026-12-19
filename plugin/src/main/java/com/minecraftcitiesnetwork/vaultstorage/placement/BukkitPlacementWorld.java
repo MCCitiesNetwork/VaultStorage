@@ -5,6 +5,8 @@ import com.minecraftcitiesnetwork.vaultstorage.config.MessageKeys;
 import com.minecraftcitiesnetwork.vaultstorage.database.StoredVault;
 import com.minecraftcitiesnetwork.vaultstorage.database.VaultItemEntity;
 import com.minecraftcitiesnetwork.vaultstorage.vault.ItemSerialization;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.bukkit.Bukkit;
@@ -21,6 +23,9 @@ import org.jetbrains.annotations.NotNull;
 
 /** The server's world. Main thread only. */
 public final class BukkitPlacementWorld implements PlacementWorld {
+
+    private record SlottedStack(int slot, @NotNull ItemStack stack) {
+    }
 
     private final @NotNull Supplier<BoltService> bolt;
 
@@ -42,6 +47,15 @@ public final class BukkitPlacementWorld implements PlacementWorld {
         Block target = world.getBlockAt(loc);
         if (target.getType() != Material.AIR) {
             return new VaultPlacementService.Result(false, MessageKeys.PLACEMENT_TARGET_NOT_EMPTY);
+        }
+        // Read before the world is touched: an item that cannot be read throws, and a block already
+        // filled with the others would be a copy of a vault that stays in storage.
+        List<SlottedStack> items = new ArrayList<>();
+        for (VaultItemEntity row : stored.items()) {
+            ItemStack stack = ItemSerialization.fromBytes(row.item());
+            if (stack != null) {
+                items.add(new SlottedStack(row.slot(), stack));
+            }
         }
         Material material = Material.matchMaterial(stored.vault().material());
         if (material == null || !material.isBlock()) {
@@ -68,16 +82,12 @@ public final class BukkitPlacementWorld implements PlacementWorld {
         }
         Inventory inventory = container.getInventory();
         inventory.clear();
-        for (VaultItemEntity row : stored.items()) {
-            ItemStack stack = ItemSerialization.fromBytes(row.item());
-            if (stack == null) {
+        for (SlottedStack item : items) {
+            if (item.slot() >= 0 && item.slot() < inventory.getSize() && inventory.getItem(item.slot()) == null) {
+                inventory.setItem(item.slot(), item.stack());
                 continue;
             }
-            if (row.slot() >= 0 && row.slot() < inventory.getSize() && inventory.getItem(row.slot()) == null) {
-                inventory.setItem(row.slot(), stack);
-                continue;
-            }
-            for (ItemStack leftover : inventory.addItem(stack).values()) {
+            for (ItemStack leftover : inventory.addItem(item.stack()).values()) {
                 world.dropItemNaturally(loc, leftover);
             }
         }

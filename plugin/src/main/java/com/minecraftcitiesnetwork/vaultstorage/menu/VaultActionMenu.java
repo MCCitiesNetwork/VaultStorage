@@ -28,21 +28,24 @@ public final class VaultActionMenu extends ChildMenuImp {
     private static final String KEY_ACTION = "ACTION";
 
     private final @NotNull UUID vaultId;
+    private final @NotNull UUID shownOwner;
     private final @NotNull VaultUIContext uiContext;
     private final @NotNull Component description;
     private final @NotNull List<Component> details;
     private final @NotNull Consumer<Player> back;
 
     /**
+     * @param shownOwner  whose vault the list said this is; once it is someone else's, nothing here acts on it
      * @param description the vault's label from the list, shown so the player knows which vault this is
      * @param details     what else the list knows about the vault, a line each
      * @param back        where Back, a finished delete and a finished placement lead
      */
     public VaultActionMenu(@NotNull Player player, @NotNull ParentMenu parent, @NotNull VaultUIContext ctx,
-                           @NotNull UUID vaultId, @NotNull Component description, @NotNull List<Component> details,
-                           @NotNull Consumer<Player> back) {
+                           @NotNull UUID vaultId, @NotNull UUID shownOwner, @NotNull Component description,
+                           @NotNull List<Component> details, @NotNull Consumer<Player> back) {
         super(player, parent);
         this.vaultId = vaultId;
+        this.shownOwner = shownOwner;
         this.uiContext = ctx;
         this.description = description;
         this.details = List.copyOf(details);
@@ -79,10 +82,12 @@ public final class VaultActionMenu extends ChildMenuImp {
             VaultAction action = VaultActionArgument.parse(answers.getOrDefault(KEY_ACTION, ""))
                     .orElse(VaultAction.VIEW);
             actor.sendMessage(plugin.text().of(MessageKeys.ACTION_LOADING));
-            plugin.inventoryService().openVirtualInventory(actor, vaultId, action, parentMenu(), this::open);
+            plugin.inventoryService().openVirtualInventory(actor, vaultId, this.shownOwner, action,
+                    parentMenu(), this::open);
         });
         permissionButton(builder, Permissions.ACTION_PLACE, plugin.text().of(MessageKeys.ACTION_PLACE_BTN), actor ->
-                new VaultPlacementMenu(actor, parentMenu(), vaultId, uiContext, again -> open(), this.back).open());
+                new VaultPlacementMenu(actor, parentMenu(), vaultId, this.shownOwner, uiContext, again -> open(),
+                        this.back).open());
         permissionButton(builder, Permissions.ADMIN, plugin.text().of(MessageKeys.ACTION_DELETE_BTN), actor -> {
             MessageContainer messages = plugin.messages();
             new ConfirmMenu(actor, parentMenu(),
@@ -98,7 +103,7 @@ public final class VaultActionMenu extends ChildMenuImp {
         return builder.build();
     }
 
-    private enum Deletion { DELETED, IN_USE, FAILED }
+    private enum Deletion { DELETED, IN_USE, NOT_THEIRS, FAILED }
 
     /**
      * Deletes the vault for good. Reached only through the confirmation. The vault is claimed
@@ -115,6 +120,13 @@ public final class VaultActionMenu extends ChildMenuImp {
                 .thenComposeAsync(claim -> switch (claim) {
                     case ClaimResult.NoSuchVault missing -> CompletableFuture.completedFuture(Deletion.FAILED);
                     case ClaimResult.AlreadyClaimed held -> CompletableFuture.completedFuture(Deletion.IN_USE);
+                    // Confirmed for the owner it was shown with; a transfer since needs a new look.
+                    case ClaimResult.Claimed claimed
+                            when !this.shownOwner.equals(claimed.vault().vault().ownerUuid()) ->
+                            CompletableFuture.supplyAsync(() -> {
+                                plugin.claimReleases().release(claimed.claim());
+                                return Deletion.NOT_THEIRS;
+                            }, plugin.databaseExecutor());
                     case ClaimResult.Claimed claimed -> {
                         // The event is synchronous, so it is fired here, on the main thread.
                         new PlayerDeleteVaultEvent(actor, claimed.vault().vault()).callEvent();
@@ -132,6 +144,7 @@ public final class VaultActionMenu extends ChildMenuImp {
                     actor.sendMessage(plugin.text().of(switch (deletion) {
                         case DELETED -> MessageKeys.ACTION_DELETE_OK;
                         case IN_USE -> MessageKeys.INVENTORY_IN_USE;
+                        case NOT_THEIRS -> MessageKeys.INVENTORY_NOT_FOUND;
                         case FAILED -> MessageKeys.ACTION_DELETE_FAIL;
                     }));
                     this.back.accept(actor);

@@ -129,3 +129,27 @@ test('Place all names the next vault, where it stood and how many are stored, an
         await ordinary(server, player, [MENU, 'vaultstorage.action.place']);
         expect(await bars.next('Not here.')).toContain('Not here. Next: Barrel from 1, 64, 0');
     });
+
+test('both placement bars speak of the spot a click would use, not of the block looked at',
+    async ({ player, createPlayer, server }) => {
+        const owner = await createPlayer();
+        const { x, z } = await vaultFor(server, player, owner);
+        // The owner's land begins above the ground: the ground itself is nobody's.
+        const name = `air_${x}`;
+        await defineRegion(player, name, { ...around(x, z), minY: FLOOR });
+        player.chat(`/rg addmember ${name} ${owner.username}`);
+        await expect(player).toHaveReceivedMessage(`'${name}' updated with new members`);
+        await ordinary(server, owner, [MENU]);
+        const dialogs = new Dialogs(owner);
+        const bars = new ActionBars(owner);
+
+        await placeAllMode(owner, dialogs, bars);
+        await lookAtBlock(owner, x + 2, GROUND, z + 1);
+        expect(await bars.next('Stored:')).toContain('Right-click to place');
+
+        (await ownVaultActions(owner, dialogs)).click('Place Block');
+        (await dialogTitled(dialogs, 'Vault Placement')).click('Start Placement');
+        await sleep(300);
+        await lookAtBlock(owner, x + 2, GROUND, z + 1);
+        expect(await bars.next('ere.')).toContain('You can place it here.');
+    });

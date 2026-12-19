@@ -6,7 +6,7 @@ import {
     ActionBars, adminVaultActions, captureMode, dialogShown, dialogTitled, expectVaults, lock, lockedChest, openWindow,
     ownVaultActions, placeAllMode, placeFirstVault, vaultCount, vaultFor,
 } from './vaults.js';
-import { expectBlock, expectBlockState, expectItem, FLOOR, freshSpot, GROUND, leftClick, rightClick, rightClickFace, standAt } from './world.js';
+import { expectBlock, expectBlockState, expectItem, FLOOR, freshSpot, GROUND, leftClick, rightClick, rightClickBothHands, rightClickFace, rightClickWithEcho, standAt } from './world.js';
 
 // Placing a vault back: where it may go, what it becomes, and what is left afterwards.
 
@@ -420,4 +420,106 @@ test('land a player may not use refuses Place all there, keeps the vault and lea
         expect(storedVaults(owner)).toEqual(['0', '1']);
         // Still in the mode, with the same vault next.
         expect(await bars.next('Stored: 2')).toContain('Chest from 0, 64, 0');
+    });
+
+test('a left-click on the heels of a refused right-click does not stop Place all',
+    { requires: { consoleOutput: 'full' } }, async ({ player, server }) => {
+        const { x, z, owner } = await withSeededVaults(server, player, 2);
+        const bars = new ActionBars(player);
+        await placeAllMode(player, new Dialogs(player), bars);
+        await ordinary(server, player, [MENU]);
+
+        await rightClickWithEcho(player, x + 2, GROUND, z + 2);
+
+        await expect(player).toHaveReceivedMessage('You can\'t place a vault here.');
+        expect(await bars.next('Stored: 2')).toContain('Chest from 0, 64, 0');
+        expect(storedVaults(owner)).toEqual(['0', '1']);
+    });
+
+test('Place all leaves what is in the off hand alone',
+    { requires: { consoleOutput: 'full' } }, async ({ player, server }) => {
+        const { x, z } = await withSeededVaults(server, player, 2);
+        await server.execute(`minecraft:item replace entity ${player.username} weapon.offhand with minecraft:torch 5`);
+        const bars = new ActionBars(player);
+        await placeAllMode(player, new Dialogs(player), bars);
+
+        await rightClickBothHands(player, x + 2, GROUND, z + 2);
+
+        await bars.next('Stored: 1');
+        await expectBlock(server, x + 2, FLOOR, z + 2, 'chest', 'vault-placed-not-the-torch');
+        await server.execute(`execute if items entity ${player.username} weapon.offhand minecraft:torch[minecraft:count=5] run say no-torch-used`);
+        await expect(server).toHaveReceivedMessage('no-torch-used');
+    });
+
+test('Start Placement leaves what is in the off hand alone',
+    { requires: { consoleOutput: 'full' } }, async ({ player, createPlayer, server }) => {
+        const owner = await createPlayer();
+        const { x, z } = await vaultFor(server, player, owner);
+        await server.execute(`minecraft:item replace entity ${owner.username} weapon.offhand with minecraft:torch 5`);
+        const dialogs = new Dialogs(owner);
+        (await ownVaultActions(owner, dialogs)).click('Place Block');
+        (await dialogTitled(dialogs, 'Vault Placement')).click('Start Placement');
+        await sleep(300);
+
+        await rightClickBothHands(owner, x + 2, GROUND, z + 2);
+
+        await expect(owner).toHaveReceivedMessage('Vault placed.');
+        await expectBlock(server, x + 2, FLOOR, z + 2, 'chest', 'vault-placed-not-the-off-hand');
+        await server.execute(`execute if items entity ${owner.username} weapon.offhand minecraft:torch[minecraft:count=5] run say off-hand-untouched`);
+        await expect(server).toHaveReceivedMessage('off-hand-untouched');
+    });
+
+test('a vault with an item that cannot be read puts nothing in the world, however often it is tried',
+    { requires: { consoleOutput: 'full' } }, async ({ player, createPlayer, server }) => {
+        const owner = await createPlayer();
+        const { x, z } = await vaultFor(server, player, owner);
+        // The diamonds in slot 0 can still be read; what was in slot 13 cannot.
+        sql(`UPDATE VaultItem SET item = 'not an item' WHERE slot = 13 AND vaultUuid IN (SELECT uuid FROM Vault WHERE ownerUuid = '${owner.bot.player.uuid}')`);
+        const bars = new ActionBars(owner);
+        await placeAllMode(owner, new Dialogs(owner), bars);
+
+        await rightClick(owner, x + 2, GROUND, z + 2);
+        await expect(owner).toHaveReceivedMessage('The vault could not be placed.');
+        await bars.next('Stored: 1');
+        await rightClick(owner, x + 3, GROUND, z + 2);
+        await sleep(1000);
+
+        await expectBlock(server, x + 2, FLOOR, z + 2, 'air', 'no-copy-at-the-first-spot');
+        await expectBlock(server, x + 3, FLOOR, z + 2, 'air', 'no-copy-at-the-second-spot');
+        expect(vaultCount(owner)).toBe(1);
+    });
+
+test('Place all does not place a vault that has been transferred to someone else',
+    { requires: { consoleOutput: 'full' } }, async ({ player, createPlayer, server }) => {
+        const other = await createPlayer();
+        const { x, z, owner } = await withSeededVaults(server, player, 2);
+        const bars = new ActionBars(player);
+        await placeAllMode(player, new Dialogs(player), bars);
+        const [vault] = query(`SELECT uuid FROM Vault WHERE ownerUuid = '${owner}' AND x = 0`);
+        await server.execute(`vault transfer ${vault} ${other.username}`);
+        await expectVaults(other, 1);
+
+        await rightClick(player, x + 2, GROUND, z + 2);
+
+        // On to the owner's next vault, with nothing placed.
+        expect(await bars.next('Stored: 1')).toContain('Barrel');
+        await expectBlock(server, x + 2, FLOOR, z + 2, 'air', 'someone-elses-vault-not-placed');
+        expect(query(`SELECT claimToken IS NULL FROM Vault WHERE ownerUuid = '${other.bot.player.uuid}'`)).toEqual(['1']);
+    });
+
+test('a placement that fails after Place all was stopped is still reported',
+    { requires: { consoleOutput: 'full' } }, async ({ player, server }) => {
+        const { x, z, owner } = await withSeededVaults(server, player, 2);
+        await server.execute(`setblock ${x + 2} ${FLOOR} ${z + 2} minecraft:stone`);
+        await placeAllMode(player, new Dialogs(player), new ActionBars(player));
+
+        holdVaultTables(3);
+        await sleep(500);
+        await rightClick(player, x + 2, GROUND, z + 2);
+        await sleep(300);
+        await leftClick(player, x, GROUND, z + 3);
+
+        await expect(player).toHaveReceivedMessage('Stopped placing.');
+        await expect(player).toHaveReceivedMessage('already a block there');
+        expect(storedVaults(owner)).toEqual(['0', '1']);
     });
