@@ -17,6 +17,7 @@ What you can do:
   - On‑screen guidance appears. Left‑click to cancel capture at any time.
   - While aiming a container, an action bar shows owner info, whether it’s vaultable, and a human‑readable reason when it isn’t. If you have admin, the action bar shows an ADMIN tag.
 - Browse your saved Vaults and open one to view, copy, or edit its contents (depending on your permissions).
+- Place your Vaults back, one at a time from a Vault's own menu, or with **Place all** on the list: each right-click places the next one, and a left-click stops.
 - Scan regions: find protected containers in a WorldGuard region and vault them one by one with teleport helpers.
 
 Command (in‑game):
