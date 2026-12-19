@@ -67,9 +67,9 @@ test('capture mode tells a region member that a co-member\'s chest is not theirs
         await captureMode(member);
         await lookAtBlock(member, x + 3, FLOOR, z + 1);
 
-        const line = await bars.next('Vaultable:');
+        // The bar shows the start of the owner's id until their name has been looked up.
+        const line = await bars.next(`${owner.username} owns this block and is a member of '${name}'`);
         expect(line).toContain('Vaultable: no');
-        expect(line).toContain(`${owner.username} owns this block and is a member of '${name}'`);
         expect(line).not.toContain('ADMIN');
     });
 
