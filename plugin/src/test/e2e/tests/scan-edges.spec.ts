@@ -381,3 +381,33 @@ test('a scan takes in a region\'s lowest rows, and nothing a block past them',
         await server.execute(`execute unless entity @e[type=minecraft:item_frame,x=${past},y=${FLOOR},z=${z - 2},distance=..1] run say frame-past-the-edge-was-locked`);
         await expect(server).toHaveReceivedMessage('frame-past-the-edge-was-locked');
     });
+
+test('a scan takes in a region\'s highest rows, and nothing a block past them',
+    async ({ player, createPlayer, server }) => {
+        const owner = await createPlayer();
+        const { x, z } = await scene(server, player, owner);
+        await standAt(server, owner, x + 4, z + 3);
+        // Everything stands on the region's highest y row; each chest on the highest x or z row too.
+        await lockedChest(server, owner, x + 5, z + 2);
+        await lockedChest(server, owner, x + 3, z + 5);
+        await lockedChest(server, owner, x + 6, z + 3);
+        await server.execute(`summon minecraft:item_frame ${x + 5} ${FLOOR} ${z + 4} {Facing:1b,block_pos:[I;${x + 5},${FLOOR},${z + 4}],Item:{id:"minecraft:diamond",count:1}}`);
+        owner.chat('/lock');
+        await sleep(500);
+        clickEntity(owner, await entityIdAt(owner, 'item_frame', x + 5, z + 4));
+        await sleep(700);
+        await region(player, `top_${x}`, { ...around(x, z), maxY: FLOOR });
+        const dialogs = new Dialogs(player);
+
+        (await scanMenu(player, dialogs, true)).click('Here');
+        let results = await scanResults(dialogs);
+        expect(results.body).toContain('(2 results)');
+        expect(results.body).toContain(`(${x + 5}, ${FLOOR}, ${z + 2})`);
+        expect(results.body).toContain(`(${x + 3}, ${FLOOR}, ${z + 5})`);
+        for (const filter of ['Filter: Block', 'Filter: Non-Container', 'Filter: Container']) {
+            results.click(results.button(filter).label);
+            results = await dialogTitled(dialogs, 'Vault Scan');
+        }
+        expect(results.body).toContain('(1 results)');
+        expect(results.body).toContain('Item Frame');
+    });

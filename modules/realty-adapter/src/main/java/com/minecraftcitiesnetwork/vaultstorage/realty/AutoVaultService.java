@@ -188,6 +188,11 @@ public final class AutoVaultService {
         // container to it.
         CompletableFuture<Void> passesDispatched = plugin.bolt().blockProtectionsIn(world, region.boundingBox())
                 .thenCompose(locks -> {
+                    if (!plugin.isEnabled()) {
+                        // Stopped during the read. Never done, so the sweep stays stored and
+                        // runs again after a restart, and the stop waits for none of its reads.
+                        return new CompletableFuture<Void>();
+                    }
                     List<DisplacedContainer> displaced = OfflineRegionScanner.displaced(
                             locks, world.getMinHeight(), world.getMaxHeight(), filter);
                     CompletableFuture<Void> blocksDispatched = displaced.isEmpty()
@@ -338,13 +343,13 @@ public final class AutoVaultService {
                 });
     }
 
-    /** Every chunk a region's bounds touch, as {x, z}. */
-    private static @NotNull List<int[]> chunksOf(@NotNull BoundingBox box) {
+    /** Every chunk a region's bounds touch, as {x, z}. The box ends one past the region's last block. */
+    static @NotNull List<int[]> chunksOf(@NotNull BoundingBox box) {
         List<int[]> chunks = new ArrayList<>();
         int minChunkX = (int) Math.floor(box.getMinX()) >> 4;
         int minChunkZ = (int) Math.floor(box.getMinZ()) >> 4;
-        int maxChunkX = (int) Math.floor(box.getMaxX()) >> 4;
-        int maxChunkZ = (int) Math.floor(box.getMaxZ()) >> 4;
+        int maxChunkX = ((int) Math.ceil(box.getMaxX()) - 1) >> 4;
+        int maxChunkZ = ((int) Math.ceil(box.getMaxZ()) - 1) >> 4;
         for (int cx = minChunkX; cx <= maxChunkX; cx++) {
             for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
                 chunks.add(new int[]{cx, cz});
@@ -372,7 +377,10 @@ public final class AutoVaultService {
         List<MarkedContainer> marked = new ArrayList<>();
         CompletableFuture<Void> reads = CompletableFuture.completedFuture(null);
         for (int[] chunk : chunksOf(box)) {
-            reads = reads.thenCompose(previous -> owners.ownedIn(worldName, chunk[0], chunk[1]))
+            reads = reads.thenCompose(previous -> plugin.isEnabled()
+                            ? owners.ownedIn(worldName, chunk[0], chunk[1])
+                            // Stopping: no further read, and never done, as in forEachChunkPaced.
+                            : new CompletableFuture<List<MarkedContainer>>())
                     // Each read ends before the next begins, so the list is never added to by two.
                     .thenAccept(marked::addAll);
         }

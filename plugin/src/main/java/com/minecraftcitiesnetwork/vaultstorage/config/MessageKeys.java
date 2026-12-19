@@ -54,6 +54,7 @@ public final class MessageKeys {
     public static final String SCAN_SEARCH_BTN = "scan.search-btn";
     public static final String SCAN_HERE_BTN = "scan.here-btn";
     public static final String SCAN_REGION_NOT_FOUND = "scan.region-not-found";
+    public static final String SCAN_FAILED = "scan.failed";
     public static final String SCAN_NOT_ALLOWED = "scan.not-allowed";
     public static final String SCAN_SCAN_COOLDOWN = "scan.scan-cooldown";
     public static final String SCAN_PREV_BTN = "scan.prev-btn";

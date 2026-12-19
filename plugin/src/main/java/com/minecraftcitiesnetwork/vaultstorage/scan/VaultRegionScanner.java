@@ -36,8 +36,8 @@ public final class VaultRegionScanner {
     private final String regionId;
     private final VaultUIContext uiContext;
     private final Consumer<List<ScanResult>> callback;
-    /** Chunks held loaded for this scan. Main thread only. */
-    private final List<Chunk> heldChunks = new ArrayList<>();
+    /** Each lets go of a chunk held loaded for this scan. Main thread only. */
+    private final List<Runnable> heldChunks = new ArrayList<>();
 
     public VaultRegionScanner(@NotNull VaultStoragePlugin plugin, @NotNull Player player, @NotNull String regionId, @NotNull VaultUIContext uiContext, @NotNull Consumer<List<ScanResult>> callback) {
         this.plugin = plugin;
@@ -65,7 +65,16 @@ public final class VaultRegionScanner {
         // Bolt reads every lock on the server to find these, off the main thread.
         boltService.blockProtectionsIn(world, boundingBox).whenComplete((protections, failure) ->
                 onLocks(protections, failure, regionId, plugin.getLogger(),
-                        locks -> scan(world, worldGuardService, locks), () -> callback.accept(null)));
+                        locks -> scan(world, worldGuardService, locks), () -> {
+                            tellFailed(plugin, player);
+                            callback.accept(null);
+                        }));
+    }
+
+    /** Ends the loading dialog and says the scan could not run. The reason is in the log. */
+    static void tellFailed(@NotNull VaultStoragePlugin plugin, @NotNull Player player) {
+        player.closeDialog();
+        player.sendMessage(plugin.text().of(MessageKeys.SCAN_FAILED));
     }
 
     /**
@@ -115,8 +124,8 @@ public final class VaultRegionScanner {
             int chunkX = (int) key;
             int chunkZ = (int) (key >> 32);
             loads.add(world.getChunkAtAsync(chunkX, chunkZ).thenAccept(chunk -> {
-                chunk.addPluginChunkTicket(plugin);
-                this.heldChunks.add(chunk);
+                // Counted with the captures' holds: a chunk has one ticket, whoever asks for it.
+                this.heldChunks.add(plugin.captureService().holdChunk(chunk));
             }));
         }
         CompletableFuture.allOf(loads.toArray(new CompletableFuture[0])).whenComplete((done, failure) -> {
@@ -195,9 +204,7 @@ public final class VaultRegionScanner {
         /** Ends the scan: stops the task, lets the chunks go, and answers exactly once. */
         private void finish(@Nullable List<ScanResult> answer) {
             this.cancel();
-            for (Chunk chunk : heldChunks) {
-                chunk.removePluginChunkTicket(plugin);
-            }
+            heldChunks.forEach(Runnable::run);
             heldChunks.clear();
             callback.accept(answer);
         }

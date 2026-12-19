@@ -329,11 +329,11 @@ file for its area; a bug found by hand gets a test before its fix.
 | `vault-inventory`, `inventory-edges` | view, edit and copy; putting items in; emptying; an editor who disconnects; delete and transfer while a vault is open |
 | `vault-list`, `menus` | paging; list lines; search by name, owner id and vault id; Back from every screen; the page after a delete; page size on reload; a settings file that does not parse |
 | `admin` | delete with its confirmation, transfer, open by id |
-| `scan`, `scan-edges` | who may scan what; only what the player may vault is listed; the capture permission on a result; the cooldown; region search; overlapping regions at "Here"; paging; filters; teleport; a stale list; a region's lowest rows and the block past them |
+| `scan`, `scan-edges` | who may scan what; only what the player may vault is listed; the capture permission on a result; the cooldown; region search; overlapping regions at "Here"; paging; filters; teleport; a stale list; a region's lowest and highest rows and the block past them |
 | `policy`, `rules` | members, owners, outsiders and the override; a player's own container; overlapping, touching, stacked and nested regions; WorldGuard parents; signs; an empty frame; an offline heir; GriefPrevention trust |
 | `shapes` | an L-shaped region in capture, scan, "Here" and the sweep: its bounding box does not count |
 | `chestshop` | a shop captured by its sign; an empty shop; a shop nobody locked |
-| `sweep`, `sweep-edges` | a sale, a transfer, a rental and a replaced tenant through Realty; shops; stacked and overlapping regions; an offline occupant; a buyer who leaves; unloaded chunks; several owners; frames; empty and double chests; the module off, reworded and silent |
+| `sweep`, `sweep-edges` | a sale, a transfer, a rental and a replaced tenant through Realty; shops; stacked and overlapping regions; a region's highest rows; an offline occupant; a buyer who leaves; unloaded chunks; several owners; frames; empty and double chests; the module off, reworded and silent |
 | `notifications` | an online owner told at once, an offline one on return, a displaced occupant told once with a count, all through PlayerNotifications |
 | `outage` | the database down during a placement, a list, an open, an edit being closed and a delete; nothing lost, nothing stuck in use afterwards |
 | `actionbar` | what capture and placement mode say about the block looked at, and why not |
@@ -388,7 +388,9 @@ config and reloading), `database.ts`, `dialogs.ts`.
 - **A region counts by its real shape.** Ask `WorldGuardService.getRegionsAt` or `isInside`;
   `getRegionsIn` builds every region and is for listing them. A bounding box is used only to
   ask Bolt for candidates and to decide "nested inside" (`RegionGeometry.nestedInside`: inside
-  and not the same box, so two regions with equal bounds are nested in neither).
+  and not the same box, so two regions with equal bounds are nested in neither). The box is made
+  by `RegionGeometry.aroundBlocks` and ends one past the region's highest block, because
+  `BoundingBox.contains` leaves the far side out.
 - **Bolt is never asked for the locks in a box on the main thread.** `BoltAPI.findProtections`
   reads every lock on the server, which froze production for 300 ms a sweep. Block locks come
   from `BoltService.blockProtectionsIn`: read on the database pool, answered on the main thread
@@ -412,7 +414,8 @@ config and reloading), `database.ts`, `dialogs.ts`.
   item frame or painting goes into the owner's oldest vault with room (`inVaultWithRoom`). Each
   store knows how to take back what it stored.
 - **A chunk is held with `ChunkHolds` from store to remove** when nothing else keeps it loaded.
-  It counts holders: a plugin chunk ticket is one per chunk.
+  It counts holders: a plugin chunk ticket is one per chunk. A scan holds its chunks the same way
+  (`VaultCaptureService.holdChunk`), and nothing else adds or removes a ticket.
 - **What a capture does with a block is `DoubleChestRule.decide`**: unprotect it, refuse because
   the other half must go first, or capture. It names no Bukkit type and has its own test.
 - **Nothing removes a container or a hanging entity except `CapturePipeline`**, through its

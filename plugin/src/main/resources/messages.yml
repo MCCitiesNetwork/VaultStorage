@@ -84,6 +84,7 @@ scan:
   here-btn: '<yellow>Here</yellow>'
   # <region>
   region-not-found: '<red>Region not found: <region></red>'
+  failed: '<red>The region could not be scanned. Try again later, and tell staff if it keeps happening.</red>'
   not-allowed: '<red>You may not vault that any more. It may have been vaulted or unlocked since the scan.</red>'
   # <time>
   scan-cooldown: '<red>You can scan again in <time> seconds.</red>'

@@ -55,6 +55,8 @@ final class RegionLocks {
             }
             // Bolt moves a lock on the main thread, when a piston pushes its block or one half
             // of a double chest is broken. Read there, what the worker found is where it says.
+            // A lock moved into the box since the worker looked is missed. That window is a
+            // moment long, and closing it would take reading every lock here.
             return inside(locks, worldName, asked);
         }, this.mainThread);
     }
